@@ -4425,6 +4425,92 @@ describe("useDropzone() hook", () => {
   });
 
   describe("async validator", () => {
+    it.each([
+      ["drop", "reject"],
+      ["change", "reject"],
+      ["drop", "already-rejected"],
+      ["change", "already-rejected"],
+      ["drop", "resolve"],
+      ["change", "resolve"]
+    ])("handles mixed validator errors through %s before an earlier promise can %s", async (eventType, outcome) => {
+      const pending = createThenable();
+      const syncError = new Error("later validator failed synchronously");
+      const asyncError = new Error("earlier validator failed asynchronously");
+      const onErrorSpy = vi.fn();
+      const onDropSpy = vi.fn();
+      const onDropAcceptedSpy = vi.fn();
+      const onDropRejectedSpy = vi.fn();
+      const unhandled = vi.fn();
+      const validated = [];
+      const validator = file => {
+        validated.push(file);
+        if (file === images[1]) throw syncError;
+        return outcome === "already-rejected" ? Promise.reject(asyncError) : pending.promise;
+      };
+      const {container} = render(
+        <Dropzone
+          validator={validator}
+          onError={onErrorSpy}
+          onDrop={onDropSpy}
+          onDropAccepted={onDropAcceptedSpy}
+          onDropRejected={onDropRejectedSpy}
+          multiple
+        >
+          {({getRootProps, getInputProps, isProcessing}) => (
+            <div {...getRootProps()}>
+              <input {...getInputProps()} />
+              {isProcessing && "processing"}
+            </div>
+          )}
+        </Dropzone>
+      );
+      const root = container.querySelector("div");
+      const selection = [...images, ...files];
+      process.on("unhandledRejection", unhandled);
+      try {
+        await act(async () => {
+          if (eventType === "drop") fireEvent.drop(root, createDtWithFiles(selection));
+          else fireEvent.change(container.querySelector("input"), {target: {files: selection}});
+        });
+        expect(onErrorSpy).toHaveBeenCalledExactlyOnceWith(syncError);
+        expect(validated).toEqual(images);
+        expect(root).not.toHaveTextContent("processing");
+
+        await act(async () => {
+          if (outcome === "reject") pending.cancel(asyncError);
+          else if (outcome === "resolve") pending.done(null);
+          await new Promise(resolve => setTimeout(resolve, 0));
+        });
+        expect(unhandled).not.toHaveBeenCalled();
+        expect(onErrorSpy).toHaveBeenCalledExactlyOnceWith(syncError);
+        expect(onDropSpy).not.toHaveBeenCalled();
+        expect(onDropAcceptedSpy).not.toHaveBeenCalled();
+        expect(onDropRejectedSpy).not.toHaveBeenCalled();
+      } finally {
+        process.off("unhandledRejection", unhandled);
+      }
+    });
+
+    it("reports a synchronous validator error without starting later validators", async () => {
+      const error = new Error("first validator failed synchronously");
+      const validator = vi.fn(() => {
+        throw error;
+      });
+      const onErrorSpy = vi.fn();
+      const onDropSpy = vi.fn();
+      const {container} = render(
+        <Dropzone validator={validator} onError={onErrorSpy} onDrop={onDropSpy} multiple>
+          {({getRootProps, isProcessing}) => <div {...getRootProps()}>{isProcessing && "processing"}</div>}
+        </Dropzone>
+      );
+      const root = container.querySelector("div");
+      await act(() => fireEvent.drop(root, createDtWithFiles(images)));
+      expect(onErrorSpy).toHaveBeenCalledExactlyOnceWith(error);
+      expect(validator).toHaveBeenCalledOnce();
+      expect(onDropSpy).not.toHaveBeenCalled();
+      expect(root).not.toHaveTextContent("processing");
+    });
+
     it("awaits the validator and splits accepted/rejected files by its resolved result", async () => {
       const validator = async file =>
         /dogs/i.test(file.name) ? {code: "dogs-not-allowed", message: "Dogs not allowed"} : null;

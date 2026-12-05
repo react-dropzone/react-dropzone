@@ -678,12 +678,21 @@ export function useDropzone(props: DropzoneOptions = {}): DropzoneState {
 
       // Run the built-in checks synchronously and invoke the validator (which may return a value or
       // a Promise). customErrors is left as-is here so we can tell sync from async below.
-      const pending = files.map(file => {
-        const [accepted, acceptError] = fileAccepted(file, inputAcceptAttr);
-        const [sizeMatch, sizeError] = fileMatchSize(file, minSize, maxSize);
-        const customErrors = validator ? validator(file) : null;
-        return {file, accepted, acceptError, sizeMatch, sizeError, customErrors};
-      });
+      const pending: Array<
+        Omit<PerFileResult, "customErrors"> & {customErrors: ValidatorResult | Promise<ValidatorResult>}
+      > = [];
+      try {
+        for (const file of files) {
+          const [accepted, acceptError] = fileAccepted(file, inputAcceptAttr);
+          const [sizeMatch, sizeError] = fileMatchSize(file, minSize, maxSize);
+          const customErrors = validator ? validator(file) : null;
+          pending.push({file, accepted, acceptError, sizeMatch, sizeError, customErrors});
+        }
+      } catch (error) {
+        // A later synchronous throw must not orphan promises from earlier files.
+        void Promise.allSettled(pending.map(({customErrors}) => Promise.resolve(customErrors)));
+        throw error;
+      }
 
       // Callers check signal.aborted right before invoking setFiles (synchronously, no await in
       // between), so this run is guaranteed live here - the supersession guards below only matter
