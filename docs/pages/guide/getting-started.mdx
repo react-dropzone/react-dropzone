@@ -25,7 +25,7 @@ yarn add react-dropzone
 `react` as a peer dependency (`>= 18`).
 
 :::warning[Breaking change]
-`FileWithPath` (re-exported from [file-selector](https://github.com/react-dropzone/file-selector)) now types `path` and `relativePath` as **required** — a plain `File` is no longer assignable to it. The `onDrop`/`onDropAccepted` callbacks still hand you `File` objects, so type those handlers as `File[]` rather than `FileWithPath[]`.
+The file-receiving callbacks (`onDrop`, `onDropAccepted`, `validator` and `getErrorMessage`) now receive `FileWithPath` (re-exported from [file-selector](https://github.com/react-dropzone/file-selector)), so `path` and `relativePath` are readable without a cast. Handlers typed with plain `File` still compile, but code that calls these callbacks itself, e.g. a wrapper or a test, must pass `FileWithPath` objects. With a custom `getFilesFromEvent` that returns plain `File`s, `path` and `relativePath` can be `undefined` at runtime.
 :::
 
 ## Usage
