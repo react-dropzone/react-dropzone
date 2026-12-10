@@ -3012,6 +3012,35 @@ describe("useDropzone() hook", () => {
       expect(dropzone).toHaveTextContent("dragGlobal");
     });
 
+    it("does not rerender the hook as a file drag crosses elements outside the dropzone", async () => {
+      const {getByText} = render(
+        <>
+          <span>First target</span>
+          <span>Second target</span>
+        </>
+      );
+      const first = getByText("First target");
+      const second = getByText("Second target");
+      const onRender = vi.fn();
+      const {result} = renderHook(() => {
+        onRender();
+        return useDropzone();
+      });
+
+      await act(() => fireEvent.dragEnter(first, createDtWithFiles(files)));
+      expect(result.current.isDragGlobal).toBe(true);
+      onRender.mockClear();
+
+      await act(() => fireEvent.dragEnter(second, createDtWithFiles(files)));
+      await act(() => fireEvent.dragLeave(first, createDtWithFiles(files)));
+
+      expect(result.current.isDragGlobal).toBe(true);
+      expect(onRender).not.toHaveBeenCalled();
+
+      await act(() => fireEvent.dragLeave(second, createDtWithFiles(files)));
+      expect(result.current.isDragGlobal).toBe(false);
+    });
+
     it("sets {isDragGlobal} to false when drag leaves document", async () => {
       const {container} = render(
         <Dropzone>
@@ -3030,6 +3059,28 @@ describe("useDropzone() hook", () => {
 
       await act(() => fireEvent.dragLeave(document.body, createDtWithFiles(files)));
       expect(dropzone).not.toHaveTextContent("dragGlobal");
+    });
+
+    it("detects a new document drag after a drop that does not bubble to the document", async () => {
+      const {getByTestId} = render(
+        <Dropzone noDragEventsBubbling>
+          {({getRootProps, isDragGlobal}) => (
+            <div {...getRootProps()} data-testid="dropzone">
+              {isDragGlobal && "dragGlobal"}
+            </div>
+          )}
+        </Dropzone>
+      );
+      const dropzone = getByTestId("dropzone");
+
+      await act(() => fireEvent.dragEnter(document.body, createDtWithFiles(files)));
+      expect(dropzone).toHaveTextContent("dragGlobal");
+
+      await act(() => fireEvent.drop(dropzone, createDtWithFiles(files)));
+      expect(dropzone).not.toHaveTextContent("dragGlobal");
+
+      await act(() => fireEvent.dragEnter(document.body, createDtWithFiles(files)));
+      expect(dropzone).toHaveTextContent("dragGlobal");
     });
 
     it("sets {isDragGlobal} to false when drop occurs on document", async () => {

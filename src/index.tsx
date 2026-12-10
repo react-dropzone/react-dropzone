@@ -379,6 +379,7 @@ export function useDropzone(props: DropzoneOptions = {}): DropzoneState {
 
   const dragTargetsRef = useRef<EventTarget[]>([]);
   const globalDragTargetsRef = useRef<EventTarget[]>([]);
+  const isDragGlobalRef = useRef(false);
   const onDocumentDrop = (event: DragEvent) => {
     // This is a document-level, bubble-phase listener, so it runs *after* the event has already
     // bubbled through the dropzone root. If the drop landed inside the root and the instance's own
@@ -411,13 +412,22 @@ export function useDropzone(props: DropzoneOptions = {}): DropzoneState {
 
   // Track global drag state for document-level drag events
   useEffect(() => {
+    const setDragGlobal = (isDragGlobal: boolean) => {
+      // Document events can arrive before React commits the previous dispatch.
+      if (isDragGlobalRef.current === isDragGlobal) {
+        return;
+      }
+      isDragGlobalRef.current = isDragGlobal;
+      dispatch({type: "setDragGlobal", isDragGlobal});
+    };
+
     const onDocumentDragEnter = (event: DragEvent) => {
       if (event.target) {
         globalDragTargetsRef.current = [...globalDragTargetsRef.current, event.target];
       }
 
       if (isEvtWithFiles(event)) {
-        dispatch({isDragGlobal: true, type: "setDragGlobal"});
+        setDragGlobal(true);
       }
     };
 
@@ -429,17 +439,17 @@ export function useDropzone(props: DropzoneOptions = {}): DropzoneState {
         return;
       }
 
-      dispatch({isDragGlobal: false, type: "setDragGlobal"});
+      setDragGlobal(false);
     };
 
     const onDocumentDragEnd = () => {
       globalDragTargetsRef.current = [];
-      dispatch({isDragGlobal: false, type: "setDragGlobal"});
+      setDragGlobal(false);
     };
 
     const onDocumentDropGlobal = () => {
       globalDragTargetsRef.current = [];
-      dispatch({isDragGlobal: false, type: "setDragGlobal"});
+      setDragGlobal(false);
     };
 
     document.addEventListener("dragenter", onDocumentDragEnter, false);
@@ -758,6 +768,7 @@ export function useDropzone(props: DropzoneOptions = {}): DropzoneState {
       }
 
       // Clear drag state before we begin processing so beginProcessing's isProcessing isn't reset.
+      isDragGlobalRef.current = false;
       dispatch({type: "reset"});
 
       if (isEvtWithFiles(event)) {
