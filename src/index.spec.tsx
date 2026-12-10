@@ -3041,6 +3041,34 @@ describe("useDropzone() hook", () => {
       expect(result.current.isDragGlobal).toBe(false);
     });
 
+    it("keeps global file drag state across document events in one React batch", async () => {
+      const {getByText} = render(
+        <>
+          <span>First target</span>
+          <span>Second target</span>
+        </>
+      );
+      const first = getByText("First target");
+      const second = getByText("Second target");
+      const {result} = renderHook(() => useDropzone());
+
+      await act(() => {
+        fireEvent.dragEnter(first, createDtWithFiles(files));
+        fireEvent.dragEnter(second, createDtWithFiles(files));
+        fireEvent.dragLeave(first, createDtWithFiles(files));
+      });
+      expect(result.current.isDragGlobal).toBe(true);
+
+      await act(() => {
+        fireEvent.dragLeave(second, createDtWithFiles(files));
+        fireEvent.dragEnter(first, createDtWithFiles(files));
+      });
+      expect(result.current.isDragGlobal).toBe(true);
+
+      await act(() => fireEvent.dragLeave(first, createDtWithFiles(files)));
+      expect(result.current.isDragGlobal).toBe(false);
+    });
+
     it("sets {isDragGlobal} to false when drag leaves document", async () => {
       const {container} = render(
         <Dropzone>
