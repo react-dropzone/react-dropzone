@@ -3129,8 +3129,11 @@ describe("useDropzone() hook", () => {
       await act(() => fireEvent.drop(dropzone, createDtWithFiles(files)));
       expect(dropzone).not.toHaveTextContent("dragGlobal");
 
-      await act(() => fireEvent.dragEnter(document.body, createDtWithFiles(files)));
+      // Use a different target so leaving it cannot also remove the previous drag's target.
+      fireEvent.dragEnter(document.documentElement, createDtWithFiles(files));
       expect(dropzone).toHaveTextContent("dragGlobal");
+      fireEvent.dragLeave(document.documentElement, createDtWithFiles(files));
+      expect(dropzone).not.toHaveTextContent("dragGlobal");
     });
 
     it("sets {isDragGlobal} to false when drop occurs on document", async () => {

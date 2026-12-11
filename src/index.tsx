@@ -768,6 +768,7 @@ export function useDropzone(props: DropzoneOptions = {}): DropzoneState {
       }
 
       // Clear drag state before we begin processing so beginProcessing's isProcessing isn't reset.
+      globalDragTargetsRef.current = [];
       isDragGlobalRef.current = false;
       dispatch({type: "reset"});
 
