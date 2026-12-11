@@ -432,9 +432,12 @@ export function useDropzone(props: DropzoneOptions = {}): DropzoneState {
     };
 
     const onDocumentDragLeave = (event: DragEvent) => {
-      // Only deactivate once we've left all children
-      globalDragTargetsRef.current = globalDragTargetsRef.current.filter(el => el !== event.target && el !== null);
-
+      // Detached targets may never emit dragleave. As in onDragLeaveCb, match one enter per leave.
+      const targets = globalDragTargetsRef.current;
+      const leaving = targets.findIndex(target => target === event.target);
+      globalDragTargetsRef.current = targets.filter(
+        (target, index) => index !== leaving && target instanceof Node && target.isConnected
+      );
       if (globalDragTargetsRef.current.length > 0) {
         return;
       }

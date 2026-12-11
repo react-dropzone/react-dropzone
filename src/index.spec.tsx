@@ -3063,6 +3063,27 @@ describe("useDropzone() hook", () => {
       expect(result.current.isDragGlobal).toBe(false);
     });
 
+    it("ignores a removed target when the last connected drag target is left", () => {
+      const {result} = renderHook(() => useDropzone());
+      const first = render(<span>First target</span>);
+      fireEvent.dragEnter(first.getByText("First target"), createDtWithFiles(files));
+      first.unmount();
+      fireEvent.dragEnter(document.body, createDtWithFiles(files));
+      expect(result.current.isDragGlobal).toBe(true);
+      fireEvent.dragLeave(document.body, createDtWithFiles(files));
+      expect(result.current.isDragGlobal).toBe(false);
+    });
+
+    it("matches repeated document drag entries on the same target one leave at a time", () => {
+      const {result} = renderHook(() => useDropzone());
+      fireEvent.dragEnter(document.body, createDtWithFiles(files));
+      fireEvent.dragEnter(document.body, createDtWithFiles(files));
+      fireEvent.dragLeave(document.body, createDtWithFiles(files));
+      expect(result.current.isDragGlobal).toBe(true);
+      fireEvent.dragLeave(document.body, createDtWithFiles(files));
+      expect(result.current.isDragGlobal).toBe(false);
+    });
+
     it("keeps global file drag state across document events in one React batch", async () => {
       const {getByText} = render(
         <>
