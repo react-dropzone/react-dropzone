@@ -1455,6 +1455,28 @@ describe("useDropzone() hook", () => {
       }
     });
 
+    it.each([false, true])("tracks a new drag after open() with useFsAccessApi=%s", useFsAccessApi => {
+      const picker = vi.fn().mockReturnValue(createThenable().promise);
+      window.showOpenFilePicker = picker;
+      const {result} = renderHook(() => useDropzone({useFsAccessApi}));
+      render(<input {...result.current.getInputProps()} />);
+      const first = render(<span>First target</span>);
+      const second = render(<span>Second target</span>).getByText("Second target");
+
+      fireEvent.dragEnter(first.getByText("First target"), createDtWithFiles(files));
+      expect(result.current.isDragGlobal).toBe(true);
+      // Removing the target can leave the document without a matching dragleave.
+      first.unmount();
+      act(() => result.current.open());
+      expect(picker).toHaveBeenCalledTimes(useFsAccessApi ? 1 : 0);
+      expect(result.current.isDragGlobal).toBe(false);
+
+      fireEvent.dragEnter(second, createDtWithFiles(files));
+      expect(result.current.isDragGlobal).toBe(true);
+      fireEvent.dragLeave(second, createDtWithFiles(files));
+      expect(result.current.isDragGlobal).toBe(false);
+    });
+
     it("should proxy the click event to the input", () => {
       const activeRef = createRef();
       const active = <span ref={activeRef}>I am active</span>;
@@ -3052,14 +3074,14 @@ describe("useDropzone() hook", () => {
       const second = getByText("Second target");
       const {result} = renderHook(() => useDropzone());
 
-      await act(() => {
+      act(() => {
         fireEvent.dragEnter(first, createDtWithFiles(files));
         fireEvent.dragEnter(second, createDtWithFiles(files));
         fireEvent.dragLeave(first, createDtWithFiles(files));
       });
       expect(result.current.isDragGlobal).toBe(true);
 
-      await act(() => {
+      act(() => {
         fireEvent.dragLeave(second, createDtWithFiles(files));
         fireEvent.dragEnter(first, createDtWithFiles(files));
       });

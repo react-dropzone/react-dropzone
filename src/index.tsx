@@ -840,11 +840,18 @@ export function useDropzone(props: DropzoneOptions = {}): DropzoneState {
 
   // Fn for opening the file dialog programmatically
   const openFileDialog = useCallback(() => {
+    const openDialog = () => {
+      // Match the reducer reset even if the previous drag never emitted dragleave.
+      globalDragTargetsRef.current = [];
+      isDragGlobalRef.current = false;
+      dispatch({type: "openDialog"});
+      onFileDialogOpenCb();
+    };
+
     // No point to use FS access APIs if context is not secure
     // https://developer.mozilla.org/en-US/docs/Web/Security/Secure_Contexts#feature_detection
     if (fsAccessApiWorksRef.current) {
-      dispatch({type: "openDialog"});
-      onFileDialogOpenCb();
+      openDialog();
       // https://developer.mozilla.org/en-US/docs/Web/API/window/showOpenFilePicker
       const opts = {
         multiple,
@@ -903,8 +910,7 @@ export function useDropzone(props: DropzoneOptions = {}): DropzoneState {
     }
 
     if (inputRef.current) {
-      dispatch({type: "openDialog"});
-      onFileDialogOpenCb();
+      openDialog();
       inputRef.current.value = "";
       inputRef.current.click();
     }
