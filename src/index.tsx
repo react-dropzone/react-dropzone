@@ -65,8 +65,8 @@ export type DropzoneOptions = Pick<React.HTMLProps<HTMLElement>, SharedProps> & 
    */
   noPaste?: boolean;
   disabled?: boolean;
-  onDrop?: <T extends File>(acceptedFiles: T[], fileRejections: FileRejection[], event: DropEvent) => void;
-  onDropAccepted?: <T extends File>(files: T[], event: DropEvent) => void;
+  onDrop?: (acceptedFiles: FileWithPath[], fileRejections: FileRejection[], event: DropEvent) => void;
+  onDropAccepted?: (files: FileWithPath[], event: DropEvent) => void;
   onDropRejected?: (fileRejections: FileRejection[], event: DropEvent) => void;
   getFilesFromEvent?: (event: DropEvent | Array<FileSystemFileHandle>) => Promise<Array<File | DataTransferItem>>;
   onFileDialogCancel?: () => void;
@@ -83,7 +83,7 @@ export type DropzoneOptions = Pick<React.HTMLProps<HTMLElement>, SharedProps> & 
    * Note: the validator never runs during a drag (a `DataTransferItem` has no name/size), so a
    * validator-configured dropzone is `isDragUnknown` until drop.
    */
-  validator?: <T extends File>(file: T) => ValidatorResult | Promise<ValidatorResult>;
+  validator?: (file: FileWithPath) => ValidatorResult | Promise<ValidatorResult>;
   /**
    * Override the message of any rejection error (built-in or custom). Called once per error;
    * receives the error and the file it belongs to and returns the message to use. Return
