@@ -1,7 +1,16 @@
 import {fromEvent} from "file-selector";
 import type {FileWithPath} from "file-selector";
 import type * as React from "react";
-import {forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useReducer, useRef} from "react";
+import {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useReducer,
+  useRef,
+  useSyncExternalStore
+} from "react";
 import {
   acceptPropAsAcceptAttr,
   canUseFileSystemAccessAPI,
@@ -186,7 +195,6 @@ interface DropzoneInternalState {
   isDragAccept: boolean;
   isDragReject: boolean;
   isDragUnknown: boolean;
-  isDragGlobal: boolean;
   isProcessing: boolean;
   acceptedFiles: FileWithPath[];
   fileRejections: FileRejection[];
@@ -213,7 +221,6 @@ const initialState: DropzoneInternalState = {
   isDragAccept: false,
   isDragReject: false,
   isDragUnknown: false,
-  isDragGlobal: false,
   isProcessing: false,
   acceptedFiles: [],
   fileRejections: [],
@@ -378,7 +385,6 @@ export function useDropzone(props: DropzoneOptions = {}): DropzoneState {
   }, [inputRef, isFileDialogActive, onFileDialogCancelCb, fsAccessApiWorksRef]);
 
   const dragTargetsRef = useRef<EventTarget[]>([]);
-  const globalDragTargetsRef = useRef<EventTarget[]>([]);
   const onDocumentDrop = (event: DragEvent) => {
     // This is a document-level, bubble-phase listener, so it runs *after* the event has already
     // bubbled through the dropzone root. If the drop landed inside the root and the instance's own
@@ -409,51 +415,7 @@ export function useDropzone(props: DropzoneOptions = {}): DropzoneState {
     };
   }, [rootRef, preventDropOnDocument]);
 
-  // Track global drag state for document-level drag events
-  useEffect(() => {
-    const onDocumentDragEnter = (event: DragEvent) => {
-      if (event.target) {
-        globalDragTargetsRef.current = [...globalDragTargetsRef.current, event.target];
-      }
-
-      if (isEvtWithFiles(event)) {
-        dispatch({isDragGlobal: true, type: "setDragGlobal"});
-      }
-    };
-
-    const onDocumentDragLeave = (event: DragEvent) => {
-      // Only deactivate once we've left all children
-      globalDragTargetsRef.current = globalDragTargetsRef.current.filter(el => el !== event.target && el !== null);
-
-      if (globalDragTargetsRef.current.length > 0) {
-        return;
-      }
-
-      dispatch({isDragGlobal: false, type: "setDragGlobal"});
-    };
-
-    const onDocumentDragEnd = () => {
-      globalDragTargetsRef.current = [];
-      dispatch({isDragGlobal: false, type: "setDragGlobal"});
-    };
-
-    const onDocumentDropGlobal = () => {
-      globalDragTargetsRef.current = [];
-      dispatch({isDragGlobal: false, type: "setDragGlobal"});
-    };
-
-    document.addEventListener("dragenter", onDocumentDragEnter, false);
-    document.addEventListener("dragleave", onDocumentDragLeave, false);
-    document.addEventListener("dragend", onDocumentDragEnd, false);
-    document.addEventListener("drop", onDocumentDropGlobal, false);
-
-    return () => {
-      document.removeEventListener("dragenter", onDocumentDragEnter);
-      document.removeEventListener("dragleave", onDocumentDragLeave);
-      document.removeEventListener("dragend", onDocumentDragEnd);
-      document.removeEventListener("drop", onDocumentDropGlobal);
-    };
-  }, [rootRef]);
+  const isDragGlobal = useSyncExternalStore(subscribeGlobalDrag, getGlobalDragSnapshot, getGlobalDragServerSnapshot);
 
   // Auto focus the root when autoFocus is true
   useEffect(() => {
@@ -829,11 +791,18 @@ export function useDropzone(props: DropzoneOptions = {}): DropzoneState {
 
   // Fn for opening the file dialog programmatically
   const openFileDialog = useCallback(() => {
+    const openDialog = () => {
+      // Clear any stale global drag state when opening the file picker (e.g. if an earlier drag
+      // lost its dragleave when a target was removed).
+      resetGlobalDrag();
+      dispatch({type: "openDialog"});
+      onFileDialogOpenCb();
+    };
+
     // No point to use FS access APIs if context is not secure
     // https://developer.mozilla.org/en-US/docs/Web/Security/Secure_Contexts#feature_detection
     if (fsAccessApiWorksRef.current) {
-      dispatch({type: "openDialog"});
-      onFileDialogOpenCb();
+      openDialog();
       // https://developer.mozilla.org/en-US/docs/Web/API/window/showOpenFilePicker
       const opts = {
         multiple,
@@ -892,8 +861,7 @@ export function useDropzone(props: DropzoneOptions = {}): DropzoneState {
     }
 
     if (inputRef.current) {
-      dispatch({type: "openDialog"});
-      onFileDialogOpenCb();
+      openDialog();
       inputRef.current.value = "";
       inputRef.current.click();
     }
@@ -1072,6 +1040,7 @@ export function useDropzone(props: DropzoneOptions = {}): DropzoneState {
 
   return {
     ...state,
+    isDragGlobal,
     isFocused: isFocused && !disabled,
     getRootProps,
     getInputProps,
@@ -1142,11 +1111,6 @@ function reducer(state: DropzoneInternalState, action: any): DropzoneInternalSta
         fileRejections: [],
         isProcessing: false
       };
-    case "setDragGlobal":
-      return {
-        ...state,
-        isDragGlobal: action.isDragGlobal
-      };
     case "reset":
       return {
         ...initialState
@@ -1154,6 +1118,81 @@ function reducer(state: DropzoneInternalState, action: any): DropzoneInternalSta
     default:
       return state;
   }
+}
+
+// Shared document-level drag tracker for `isDragGlobal`, consumed via `useSyncExternalStore`.
+// Keeps one set of capture-phase listeners on `document` regardless of how many dropzones are
+// mounted, and notifies subscribers only when the boolean actually flips. Capture phase ensures a
+// dropzone with `noDragEventsBubbling` (or any descendant calling `stopPropagation`) cannot break
+// target balance or hide `drop` from sibling dropzones.
+let globalDragActive = false;
+const globalDragTargets = new Set<EventTarget>();
+const globalDragListeners = new Set<() => void>();
+
+function setGlobalDragActive(next: boolean): void {
+  if (globalDragActive === next) {
+    return;
+  }
+  globalDragActive = next;
+  globalDragListeners.forEach(listener => listener());
+}
+
+function onGlobalDragEnter(event: DragEvent): void {
+  if (!isEvtWithFiles(event)) {
+    return;
+  }
+  if (event.target) {
+    globalDragTargets.add(event.target);
+  }
+  setGlobalDragActive(true);
+}
+
+function onGlobalDragLeave(event: DragEvent): void {
+  globalDragTargets.delete(event.target as EventTarget);
+  // Prune detached targets: removing an element under a drag never emits `dragleave`.
+  for (const target of globalDragTargets) {
+    if (!(target as Node).isConnected) {
+      globalDragTargets.delete(target);
+    }
+  }
+  if (globalDragTargets.size === 0) {
+    setGlobalDragActive(false);
+  }
+}
+
+function resetGlobalDrag(): void {
+  globalDragTargets.clear();
+  setGlobalDragActive(false);
+}
+
+function subscribeGlobalDrag(listener: () => void): () => void {
+  if (globalDragListeners.size === 0) {
+    document.addEventListener("dragenter", onGlobalDragEnter, true);
+    document.addEventListener("dragleave", onGlobalDragLeave, true);
+    document.addEventListener("dragend", resetGlobalDrag, true);
+    document.addEventListener("drop", resetGlobalDrag, true);
+  }
+  globalDragListeners.add(listener);
+
+  return () => {
+    globalDragListeners.delete(listener);
+    if (globalDragListeners.size === 0) {
+      document.removeEventListener("dragenter", onGlobalDragEnter, true);
+      document.removeEventListener("dragleave", onGlobalDragLeave, true);
+      document.removeEventListener("dragend", resetGlobalDrag, true);
+      document.removeEventListener("drop", resetGlobalDrag, true);
+      globalDragTargets.clear();
+      globalDragActive = false;
+    }
+  };
+}
+
+function getGlobalDragSnapshot(): boolean {
+  return globalDragActive;
+}
+
+function getGlobalDragServerSnapshot(): boolean {
+  return false;
 }
 
 function noop() {}
