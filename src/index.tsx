@@ -379,6 +379,7 @@ export function useDropzone(props: DropzoneOptions = {}): DropzoneState {
 
   const dragTargetsRef = useRef<EventTarget[]>([]);
   const globalDragTargetsRef = useRef<EventTarget[]>([]);
+  const isDragGlobalRef = useRef(false);
   const onDocumentDrop = (event: DragEvent) => {
     // This is a document-level, bubble-phase listener, so it runs *after* the event has already
     // bubbled through the dropzone root. If the drop landed inside the root and the instance's own
@@ -411,35 +412,47 @@ export function useDropzone(props: DropzoneOptions = {}): DropzoneState {
 
   // Track global drag state for document-level drag events
   useEffect(() => {
+    const setDragGlobal = (isDragGlobal: boolean) => {
+      // Document events can arrive before React commits the previous dispatch.
+      if (isDragGlobalRef.current === isDragGlobal) {
+        return;
+      }
+      isDragGlobalRef.current = isDragGlobal;
+      dispatch({type: "setDragGlobal", isDragGlobal});
+    };
+
     const onDocumentDragEnter = (event: DragEvent) => {
       if (event.target) {
         globalDragTargetsRef.current = [...globalDragTargetsRef.current, event.target];
       }
 
       if (isEvtWithFiles(event)) {
-        dispatch({isDragGlobal: true, type: "setDragGlobal"});
+        setDragGlobal(true);
       }
     };
 
     const onDocumentDragLeave = (event: DragEvent) => {
-      // Only deactivate once we've left all children
-      globalDragTargetsRef.current = globalDragTargetsRef.current.filter(el => el !== event.target && el !== null);
-
+      // Detached targets may never emit dragleave. As in onDragLeaveCb, match one enter per leave.
+      const targets = globalDragTargetsRef.current;
+      const leaving = targets.findIndex(target => target === event.target);
+      globalDragTargetsRef.current = targets.filter(
+        (target, index) => index !== leaving && target instanceof Node && target.isConnected
+      );
       if (globalDragTargetsRef.current.length > 0) {
         return;
       }
 
-      dispatch({isDragGlobal: false, type: "setDragGlobal"});
+      setDragGlobal(false);
     };
 
     const onDocumentDragEnd = () => {
       globalDragTargetsRef.current = [];
-      dispatch({isDragGlobal: false, type: "setDragGlobal"});
+      setDragGlobal(false);
     };
 
     const onDocumentDropGlobal = () => {
       globalDragTargetsRef.current = [];
-      dispatch({isDragGlobal: false, type: "setDragGlobal"});
+      setDragGlobal(false);
     };
 
     document.addEventListener("dragenter", onDocumentDragEnter, false);
@@ -758,6 +771,8 @@ export function useDropzone(props: DropzoneOptions = {}): DropzoneState {
       }
 
       // Clear drag state before we begin processing so beginProcessing's isProcessing isn't reset.
+      globalDragTargetsRef.current = [];
+      isDragGlobalRef.current = false;
       dispatch({type: "reset"});
 
       if (isEvtWithFiles(event)) {
@@ -829,11 +844,18 @@ export function useDropzone(props: DropzoneOptions = {}): DropzoneState {
 
   // Fn for opening the file dialog programmatically
   const openFileDialog = useCallback(() => {
+    const openDialog = () => {
+      // Match the reducer reset even if the previous drag never emitted dragleave.
+      globalDragTargetsRef.current = [];
+      isDragGlobalRef.current = false;
+      dispatch({type: "openDialog"});
+      onFileDialogOpenCb();
+    };
+
     // No point to use FS access APIs if context is not secure
     // https://developer.mozilla.org/en-US/docs/Web/Security/Secure_Contexts#feature_detection
     if (fsAccessApiWorksRef.current) {
-      dispatch({type: "openDialog"});
-      onFileDialogOpenCb();
+      openDialog();
       // https://developer.mozilla.org/en-US/docs/Web/API/window/showOpenFilePicker
       const opts = {
         multiple,
@@ -892,8 +914,7 @@ export function useDropzone(props: DropzoneOptions = {}): DropzoneState {
     }
 
     if (inputRef.current) {
-      dispatch({type: "openDialog"});
-      onFileDialogOpenCb();
+      openDialog();
       inputRef.current.value = "";
       inputRef.current.click();
     }
