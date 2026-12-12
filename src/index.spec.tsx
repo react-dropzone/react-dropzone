@@ -1,4 +1,5 @@
 import React, {createRef} from "react";
+import {renderToString} from "react-dom/server";
 import {act, cleanup, fireEvent, render, renderHook} from "@testing-library/react";
 import {fromEvent} from "file-selector";
 import * as utils from "./utils";
@@ -737,19 +738,16 @@ describe("useDropzone() hook", () => {
 
       expect(addEventListenerSpy).toHaveBeenCalledTimes(6);
 
-      const addEventCalls = collectEventListenerCalls(addEventListenerSpy);
-      const events = Object.keys(addEventCalls);
-
-      expect(events).toContain("dragover");
-      expect(events).toContain("drop");
-      expect(events).toContain("dragenter");
-      expect(events).toContain("dragleave");
-      expect(events).toContain("dragend");
-
-      events.forEach(eventName => {
-        const [fn, options] = addEventCalls[eventName];
-        expect(fn).toBeDefined();
-        expect(options).toBe(false);
+      const expected = [
+        ["dragover", false],
+        ["drop", false],
+        ["dragenter", true],
+        ["dragleave", true],
+        ["dragend", true],
+        ["drop", true]
+      ];
+      expected.forEach(([eventName, capture]) => {
+        expect(addEventListenerSpy).toHaveBeenCalledWith(eventName, expect.any(Function), capture);
       });
     });
 
@@ -1454,6 +1452,31 @@ describe("useDropzone() hook", () => {
         delete window.showOpenFilePicker;
       }
     });
+
+    it.each([false, true])(
+      "resets {isDragGlobal} on open() and tracks subsequent drags (useFsAccessApi=%s)",
+      useFsAccessApi => {
+        const picker = vi.fn().mockReturnValue(createThenable().promise);
+        window.showOpenFilePicker = picker;
+        const {result} = renderHook(() => useDropzone({useFsAccessApi}));
+        render(<input {...result.current.getInputProps()} />);
+        const first = render(<span>First target</span>);
+        const second = render(<span>Second target</span>).getByText("Second target");
+
+        fireEvent.dragEnter(first.getByText("First target"), createDtWithFiles(files));
+        expect(result.current.isDragGlobal).toBe(true);
+        first.unmount();
+
+        act(() => result.current.open());
+        expect(picker).toHaveBeenCalledTimes(useFsAccessApi ? 1 : 0);
+        expect(result.current.isDragGlobal).toBe(false);
+
+        fireEvent.dragEnter(second, createDtWithFiles(files));
+        expect(result.current.isDragGlobal).toBe(true);
+        fireEvent.dragLeave(second, createDtWithFiles(files));
+        expect(result.current.isDragGlobal).toBe(false);
+      }
+    );
 
     it("should proxy the click event to the input", () => {
       const activeRef = createRef();
@@ -3070,6 +3093,230 @@ describe("useDropzone() hook", () => {
 
       fireEvent.dragEnd(document.body, createDtWithFiles(files));
       expect(dropzone).not.toHaveTextContent("dragGlobal");
+    });
+
+    it("does not rerender dropzones as a file drag crosses unrelated elements", () => {
+      const {getByText} = render(
+        <>
+          <span>First target</span>
+          <span>Second target</span>
+        </>
+      );
+      const first = getByText("First target");
+      const second = getByText("Second target");
+      const onRenderA = vi.fn();
+      const onRenderB = vi.fn();
+      const hookA = renderHook(() => {
+        onRenderA();
+        return useDropzone();
+      });
+      const hookB = renderHook(() => {
+        onRenderB();
+        return useDropzone();
+      });
+
+      fireEvent.dragEnter(first, createDtWithFiles(files));
+      expect(hookA.result.current.isDragGlobal).toBe(true);
+      expect(hookB.result.current.isDragGlobal).toBe(true);
+      onRenderA.mockClear();
+      onRenderB.mockClear();
+
+      fireEvent.dragEnter(second, createDtWithFiles(files));
+      fireEvent.dragLeave(first, createDtWithFiles(files));
+      fireEvent.dragEnter(first, createDtWithFiles(files));
+      fireEvent.dragLeave(second, createDtWithFiles(files));
+
+      expect(hookA.result.current.isDragGlobal).toBe(true);
+      expect(hookB.result.current.isDragGlobal).toBe(true);
+      expect(onRenderA).not.toHaveBeenCalled();
+      expect(onRenderB).not.toHaveBeenCalled();
+
+      fireEvent.dragLeave(first, createDtWithFiles(files));
+      expect(hookA.result.current.isDragGlobal).toBe(false);
+      expect(hookB.result.current.isDragGlobal).toBe(false);
+    });
+
+    it("ignores non-file document drags without rerendering or polluting drag targets", () => {
+      const {getByText} = render(
+        <>
+          <span>First target</span>
+          <span>Second target</span>
+        </>
+      );
+      const first = getByText("First target");
+      const second = getByText("Second target");
+      const onRender = vi.fn();
+      const {result} = renderHook(() => {
+        onRender();
+        return useDropzone();
+      });
+      onRender.mockClear();
+
+      const nonFileEvent = {dataTransfer: {files: [], items: [], types: ["text/plain"]}};
+      fireEvent.dragEnter(first, nonFileEvent);
+      fireEvent.dragLeave(first, nonFileEvent);
+      fireEvent.dragEnd(first, nonFileEvent);
+      fireEvent.drop(first, nonFileEvent);
+      expect(result.current.isDragGlobal).toBe(false);
+      expect(onRender).not.toHaveBeenCalled();
+
+      // A non-file dragenter left without a dragleave must not keep a later file drag stuck active.
+      fireEvent.dragEnter(first, nonFileEvent);
+      fireEvent.dragEnter(second, createDtWithFiles(files));
+      expect(result.current.isDragGlobal).toBe(true);
+      fireEvent.dragLeave(second, createDtWithFiles(files));
+      expect(result.current.isDragGlobal).toBe(false);
+    });
+
+    it("prunes detached drag targets when the remaining connected target is left", () => {
+      const {result} = renderHook(() => useDropzone());
+      const first = render(<span>First target</span>);
+
+      fireEvent.dragEnter(first.getByText("First target"), createDtWithFiles(files));
+      expect(result.current.isDragGlobal).toBe(true);
+      first.unmount();
+
+      fireEvent.dragEnter(document.body, createDtWithFiles(files));
+      expect(result.current.isDragGlobal).toBe(true);
+      fireEvent.dragLeave(document.body, createDtWithFiles(files));
+      expect(result.current.isDragGlobal).toBe(false);
+    });
+
+    it("keeps {isDragGlobal} consistent across sibling dropzones when {noDragEventsBubbling} is true", async () => {
+      const {getByTestId} = render(
+        <>
+          <Dropzone noDragEventsBubbling>
+            {({getRootProps, isDragGlobal}) => (
+              <div {...getRootProps()} data-testid="dropzone-a">
+                {isDragGlobal && "dragGlobal"}
+              </div>
+            )}
+          </Dropzone>
+          <Dropzone>
+            {({getRootProps, isDragGlobal}) => (
+              <div {...getRootProps()} data-testid="dropzone-b">
+                {isDragGlobal && "dragGlobal"}
+              </div>
+            )}
+          </Dropzone>
+        </>
+      );
+      const dropzoneA = getByTestId("dropzone-a");
+      const dropzoneB = getByTestId("dropzone-b");
+
+      await act(() => fireEvent.dragEnter(document.body, createDtWithFiles(files)));
+      expect(dropzoneA).toHaveTextContent("dragGlobal");
+      expect(dropzoneB).toHaveTextContent("dragGlobal");
+
+      // Crossing from body into a non-bubbling dropzone keeps global drag active.
+      await act(() => fireEvent.dragEnter(dropzoneA, createDtWithFiles(files)));
+      await act(() => fireEvent.dragLeave(document.body, createDtWithFiles(files)));
+      expect(dropzoneA).toHaveTextContent("dragGlobal");
+      expect(dropzoneB).toHaveTextContent("dragGlobal");
+
+      // Dropping on the non-bubbling dropzone clears global drag on both dropzones.
+      await act(() => fireEvent.drop(dropzoneA, createDtWithFiles(files)));
+      expect(dropzoneA).not.toHaveTextContent("dragGlobal");
+      expect(dropzoneB).not.toHaveTextContent("dragGlobal");
+
+      // A subsequent drag activates and clears cleanly.
+      await act(() => fireEvent.dragEnter(document.documentElement, createDtWithFiles(files)));
+      expect(dropzoneA).toHaveTextContent("dragGlobal");
+      expect(dropzoneB).toHaveTextContent("dragGlobal");
+      await act(() => fireEvent.dragLeave(document.documentElement, createDtWithFiles(files)));
+      expect(dropzoneA).not.toHaveTextContent("dragGlobal");
+      expect(dropzoneB).not.toHaveTextContent("dragGlobal");
+    });
+
+    it("keeps {isDragGlobal} consistent across document events in one batch", () => {
+      const {getByText} = render(
+        <>
+          <span>First target</span>
+          <span>Second target</span>
+        </>
+      );
+      const first = getByText("First target");
+      const second = getByText("Second target");
+      const onRender = vi.fn();
+      const {result} = renderHook(() => {
+        onRender();
+        return useDropzone();
+      });
+
+      act(() => {
+        fireEvent.dragEnter(first, createDtWithFiles(files));
+        fireEvent.dragEnter(second, createDtWithFiles(files));
+        fireEvent.dragLeave(first, createDtWithFiles(files));
+      });
+      expect(result.current.isDragGlobal).toBe(true);
+      onRender.mockClear();
+
+      act(() => {
+        fireEvent.dragEnter(first, createDtWithFiles(files));
+        fireEvent.dragLeave(second, createDtWithFiles(files));
+      });
+      expect(result.current.isDragGlobal).toBe(true);
+      expect(onRender).not.toHaveBeenCalled();
+
+      act(() => {
+        fireEvent.dragLeave(first, createDtWithFiles(files));
+      });
+      expect(result.current.isDragGlobal).toBe(false);
+
+      act(() => {
+        fireEvent.dragEnter(first, createDtWithFiles(files));
+        fireEvent.dragLeave(first, createDtWithFiles(files));
+      });
+      expect(result.current.isDragGlobal).toBe(false);
+    });
+
+    it("shares one set of document drag listeners across mounted dropzones and resets on final unmount", () => {
+      const addSpy = vi.spyOn(document, "addEventListener");
+      const removeSpy = vi.spyOn(document, "removeEventListener");
+
+      try {
+        const hookA = renderHook(() => useDropzone());
+        const hookB = renderHook(() => useDropzone());
+
+        const dragEnterAdds = addSpy.mock.calls.filter(([type, , capture]) => type === "dragenter" && capture === true);
+        expect(dragEnterAdds).toHaveLength(1);
+
+        fireEvent.dragEnter(document.body, createDtWithFiles(files));
+        expect(hookA.result.current.isDragGlobal).toBe(true);
+        expect(hookB.result.current.isDragGlobal).toBe(true);
+
+        hookA.unmount();
+        expect(
+          removeSpy.mock.calls.filter(([type, , capture]) => type === "dragenter" && capture === true)
+        ).toHaveLength(0);
+
+        hookB.unmount();
+        expect(
+          removeSpy.mock.calls.filter(([type, , capture]) => type === "dragenter" && capture === true)
+        ).toHaveLength(1);
+
+        // Fresh mount after all dropzones unmounted starts clean.
+        const hookC = renderHook(() => useDropzone());
+        expect(hookC.result.current.isDragGlobal).toBe(false);
+      } finally {
+        addSpy.mockRestore();
+        removeSpy.mockRestore();
+      }
+    });
+
+    it("renders with {isDragGlobal} set to false during SSR", () => {
+      const html = renderToString(
+        <Dropzone>
+          {({getRootProps, getInputProps, isDragGlobal}) => (
+            <div {...getRootProps()}>
+              <input {...getInputProps()} />
+              {isDragGlobal ? "dragGlobal" : "idle"}
+            </div>
+          )}
+        </Dropzone>
+      );
+      expect(html).toContain("idle");
+      expect(html).not.toContain("dragGlobal");
     });
 
     it("rejects all files if {multiple} is false and {accept} criteria is not met", async () => {
