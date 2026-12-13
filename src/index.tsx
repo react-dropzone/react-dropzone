@@ -690,7 +690,7 @@ export function useDropzone(props: DropzoneOptions = {}): DropzoneState {
         }
       } catch (error) {
         // A later synchronous throw must not orphan promises from earlier files.
-        void Promise.allSettled(pending.map(({customErrors}) => Promise.resolve(customErrors)));
+        void Promise.allSettled(pending.map(({customErrors}) => customErrors));
         throw error;
       }
 
