@@ -385,6 +385,12 @@ export function useDropzone(props: DropzoneOptions = {}): DropzoneState {
   }, [inputRef, isFileDialogActive, onFileDialogCancelCb, fsAccessApiWorksRef]);
 
   const dragTargetsRef = useRef<EventTarget[]>([]);
+  const dragSessionRef = useRef(0);
+  const clearDragTargets = useCallback(() => {
+    dragTargetsRef.current = [];
+    dragSessionRef.current += 1;
+  }, []);
+
   const onDocumentDrop = (event: DragEvent) => {
     // This is a document-level, bubble-phase listener, so it runs *after* the event has already
     // bubbled through the dropzone root. If the drop landed inside the root and the instance's own
@@ -398,7 +404,7 @@ export function useDropzone(props: DropzoneOptions = {}): DropzoneState {
       return;
     }
     event.preventDefault();
-    dragTargetsRef.current = [];
+    clearDragTargets();
   };
 
   useEffect(() => {
@@ -413,7 +419,7 @@ export function useDropzone(props: DropzoneOptions = {}): DropzoneState {
         document.removeEventListener("drop", onDocumentDrop);
       }
     };
-  }, [rootRef, preventDropOnDocument]);
+  }, [rootRef, preventDropOnDocument, clearDragTargets]);
 
   const isDragGlobal = useSyncExternalStore(subscribeGlobalDrag, getGlobalDragSnapshot, getGlobalDragServerSnapshot);
 
@@ -454,8 +460,12 @@ export function useDropzone(props: DropzoneOptions = {}): DropzoneState {
       dragTargetsRef.current = [...dragTargetsRef.current, event.target];
 
       if (isEvtWithFiles(event)) {
+        const dragSession = dragSessionRef.current;
         Promise.resolve(getFilesFromEvent(event))
           .then(files => {
+            if (dragSession !== dragSessionRef.current) {
+              return;
+            }
             if (isPropagationStopped(event) && !noDragEventsBubbling) {
               return;
             }
@@ -552,11 +562,12 @@ export function useDropzone(props: DropzoneOptions = {}): DropzoneState {
       if (targetIdx !== -1) {
         targets.splice(targetIdx, 1);
       }
-      dragTargetsRef.current = targets;
       if (targets.length > 0) {
+        dragTargetsRef.current = targets;
         return;
       }
 
+      clearDragTargets();
       dispatch({
         type: "setDraggedFiles",
         isDragActive: false,
@@ -570,7 +581,7 @@ export function useDropzone(props: DropzoneOptions = {}): DropzoneState {
         onDragLeave(event);
       }
     },
-    [rootRef, onDragLeave, noDragEventsBubbling]
+    [rootRef, onDragLeave, noDragEventsBubbling, clearDragTargets]
   );
 
   const setFiles = useCallback(
@@ -719,7 +730,7 @@ export function useDropzone(props: DropzoneOptions = {}): DropzoneState {
       event.persist?.();
       stopPropagation(event);
 
-      dragTargetsRef.current = [];
+      clearDragTargets();
 
       // Ignore a drop landing on the dropzone while the file picker dialog is open (see #1455).
       // Guard on {event.dataTransfer} so only real drag-drops are suppressed: the input's change
@@ -758,7 +769,7 @@ export function useDropzone(props: DropzoneOptions = {}): DropzoneState {
           });
       }
     },
-    [getFilesFromEvent, setFiles, onErrCb, noDragEventsBubbling, beginProcessing, endProcessing]
+    [getFilesFromEvent, setFiles, onErrCb, noDragEventsBubbling, beginProcessing, endProcessing, clearDragTargets]
   );
 
   // Cb to add files pasted into the dropzone (e.g. a screenshot pasted with Ctrl/Cmd+V). Fires when
