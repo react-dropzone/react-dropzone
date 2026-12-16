@@ -2348,6 +2348,72 @@ describe("useDropzone() hook", () => {
   });
 
   describe("onDrag*", () => {
+    describe("pending drag previews", () => {
+      function renderPreview(getFilesFromEvent, onDragEnter = vi.fn()) {
+        const {container} = render(
+          <Dropzone accept={{"image/*": []}} getFilesFromEvent={getFilesFromEvent} onDragEnter={onDragEnter}>
+            {({getRootProps, isDragActive, isDragAccept, isDragReject}) => (
+              <div {...getRootProps()} data-active={isDragActive} data-accept={isDragAccept} data-reject={isDragReject}>
+                <span>Drop files</span>
+              </div>
+            )}
+          </Dropzone>
+        );
+        return {root: container.querySelector("div"), child: container.querySelector("span"), onDragEnter};
+      }
+
+      it.each(["leave", "drop", "drop outside"])("ignores a drag preview that resolves after %s", async end => {
+        const pending = createThenable();
+        const {root, onDragEnter} = renderPreview(
+          vi.fn().mockReturnValueOnce(pending.promise).mockResolvedValue(images)
+        );
+        const data = createDtWithFiles(images);
+        fireEvent.dragEnter(root, data);
+
+        await act(() =>
+          end === "leave"
+            ? fireEvent.dragLeave(root, data)
+            : fireEvent.drop(end === "drop" ? root : document.body, data)
+        );
+        await act(() => pending.done(images));
+
+        expect(root).toHaveAttribute("data-active", "false");
+        expect(root).toHaveAttribute("data-accept", "false");
+        expect(onDragEnter).not.toHaveBeenCalled();
+      });
+
+      it("keeps the current verdict after leaving and reentering the same element", async () => {
+        const pending = createThenable();
+        const {root, onDragEnter} = renderPreview(
+          vi.fn().mockReturnValueOnce(pending.promise).mockResolvedValue(images)
+        );
+        const firstDrag = createDtWithFiles(files);
+        fireEvent.dragEnter(root, firstDrag);
+        fireEvent.dragLeave(root, firstDrag);
+        await act(() => fireEvent.dragEnter(root, createDtWithFiles(images)));
+        await act(() => pending.done(files));
+
+        expect(root).toHaveAttribute("data-active", "true");
+        expect(root).toHaveAttribute("data-accept", "true");
+        expect(root).toHaveAttribute("data-reject", "false");
+        expect(onDragEnter).toHaveBeenCalledTimes(1);
+      });
+
+      it("keeps a preview when the pointer moves from the root to its child", async () => {
+        const pending = createThenable();
+        const {root, child, onDragEnter} = renderPreview(vi.fn().mockReturnValue(pending.promise));
+        const data = createDtWithFiles(images);
+        fireEvent.dragEnter(root, data);
+        fireEvent.dragEnter(child, data);
+        fireEvent.dragLeave(root, data);
+        await act(() => pending.done(images));
+
+        expect(root).toHaveAttribute("data-active", "true");
+        expect(root).toHaveAttribute("data-accept", "true");
+        expect(onDragEnter).toHaveBeenCalledTimes(2);
+      });
+    });
+
     it("invokes callbacks for the appropriate events", async () => {
       const data = createDtWithFiles(files);
 
