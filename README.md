@@ -517,6 +517,19 @@ React Dropzone integrates perfectly with [Pintura Image Editor](https://pqina.nl
 
 Checkout the [Pintura integration example](https://codesandbox.io/s/react-dropzone-pintura-40xh4?file=/src/App.js).
 
+## Built with
+
+Developed and maintained with:
+
+- [barnacle](https://github.com/rusty-crab-labs/barnacle) - CI insights posted on pull requests
+- [convcommit](https://github.com/rusty-crab-labs/convcommit) - commit message validation (Conventional Commits + imperative subject)
+- [oxc](https://oxc.rs/) - oxlint and oxfmt
+- [tsdown](https://tsdown.dev/) - bundler and type declarations
+- [Vitest](https://vitest.dev/) - unit and type tests
+- [Vocs](https://vocs.dev/) - the docs site
+- [Playwright](https://playwright.dev/) - docs smoke tests
+- [prek](https://github.com/j178/prek) - git hooks
+
 ## Support
 
 ### Backers
