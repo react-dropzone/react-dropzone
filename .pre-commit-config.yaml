@@ -10,13 +10,14 @@ default_install_hook_types: [pre-commit, commit-msg]
 
 repos:
   # Conventional Commits.
-  # Validates the commit message; the default type set (feat, fix, chore, ci,
-  # docs, style, refactor, perf, test, build, revert) matches this repo's history
-  # and what semantic-release consumes.
-  - repo: https://github.com/compilerla/conventional-pre-commit
-    rev: v4.4.0
+  # Validates the commit message against the type set (build, chore, ci, docs,
+  # feat, fix, perf, refactor, revert, style, test) that matches this repo's
+  # history and what semantic-release consumes, and also enforces the
+  # present-tense imperative subject AGENTS.md requires.
+  - repo: https://github.com/rusty-crab-labs/convcommit
+    rev: v0.1.3
     hooks:
-      - id: conventional-pre-commit
+      - id: convcommit
         stages: [commit-msg]
 
   # Project toolchain on staged files. Reuses the oxfmt /
