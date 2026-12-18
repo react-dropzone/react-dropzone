@@ -1,0 +1,23 @@
+name: Conventional commits
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate commit messages
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # convcommit needs the PR commit range, not just the tip
+
+      - name: Validate commits with convcommit
+        uses: rusty-crab-labs/convcommit@v0
+        with:
+          mode: commits
