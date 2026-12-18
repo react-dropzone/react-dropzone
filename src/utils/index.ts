@@ -1,4 +1,5 @@
 import attrAccept from "attr-accept";
+import type {FileWithPath} from "file-selector";
 
 // attr-accept ships as a CommonJS module (`module.exports = { __esModule: true, default: fn }`).
 // Bundler interop surfaces its default export inconsistently — as the function under Node/Vitest,
@@ -228,7 +229,7 @@ export interface DragEvaluation<T extends File | DataTransferItem = File | DataT
  * `type` but no file name, extension or size (see https://html.spec.whatwg.org/multipage/dnd.html#dndevents).
  * So the drag-time check is deliberately optimistic about anything it can't see:
  *
- * - The custom `validator` is **never** run here. It is typed `(file: File) => ...` and users
+ * - The custom `validator` is **never** run here. It is typed `(file: FileWithPath) => ...` and users
  *   routinely read `file.name`/`file.size`, which are `undefined` on a `DataTransferItem` - running
  *   it would throw and abort the whole drag handler (leaving `isDragActive` stuck at `false`).
  *   See https://github.com/react-dropzone/react-dropzone/issues/1408
@@ -256,7 +257,7 @@ export function evaluateDragFiles<T extends File | DataTransferItem>({
   maxFiles?: number;
   // The validator is never invoked here (see the note above), so its async variant is accepted
   // purely so the same `validator` prop is assignable during a drag.
-  validator?: (file: File) => ValidatorResult | Promise<ValidatorResult>;
+  validator?: (file: FileWithPath) => ValidatorResult | Promise<ValidatorResult>;
   getErrorMessage?: (error: FileError, file: File) => string;
 }): DragEvaluation<T> {
   const acceptedFiles: T[] = [];
