@@ -2121,6 +2121,45 @@ describe("useDropzone() hook", () => {
       expect(onErrorSpy).toHaveBeenCalledWith(err);
     });
 
+    test("showOpenFilePicker() should close the dialog and keep accepting drops when reading the picked files fails", async () => {
+      const activeRef = createRef();
+      const active = <span ref={activeRef}>I am active</span>;
+
+      const thenable = createThenable();
+      window.showOpenFilePicker = vi.fn().mockReturnValue(thenable.promise);
+
+      const err = new Error("cannot read the picked file");
+      const getFilesFromEvent = vi.fn().mockRejectedValueOnce(err).mockImplementation(fromEvent);
+      const onErrorSpy = vi.fn();
+      const onDropSpy = vi.fn();
+
+      const {container} = render(
+        <Dropzone onError={onErrorSpy} onDrop={onDropSpy} getFilesFromEvent={getFilesFromEvent} useFsAccessApi>
+          {({getRootProps, getInputProps, isFileDialogActive}) => (
+            <div {...getRootProps()}>
+              <input {...getInputProps()} />
+              {isFileDialogActive && active}
+            </div>
+          )}
+        </Dropzone>
+      );
+
+      const dropzone = container.querySelector("div");
+
+      fireEvent.click(dropzone);
+      expect(activeRef.current).not.toBeNull();
+
+      await act(() => thenable.done(files.map(f => createFileSystemFileHandle(f))));
+
+      expect(onErrorSpy).toHaveBeenCalledWith(err);
+      // The user already picked, so the picker is gone even though reading the selection failed.
+      expect(activeRef.current).toBeNull();
+
+      // A drop is not swallowed as if the picker were still open.
+      await act(() => fireEvent.drop(dropzone, createDtWithFiles(files)));
+      expect(onDropSpy).toHaveBeenCalledWith(files, [], expect.anything());
+    });
+
     test("showOpenFilePicker() should call {onError} when a security error occurs and no <input> was provided", async () => {
       const activeRef = createRef();
       const active = <span ref={activeRef}>I am active</span>;
