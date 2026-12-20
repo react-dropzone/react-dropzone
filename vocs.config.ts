@@ -73,8 +73,9 @@ window.addEventListener("load", function () {
         if (ad) ad.remove();
         return;
       }
-      // Same slot + format: leave it (keep the gutter width in sync on resize).
+      // Same slot + format: keep it (un-hide after a nav, resync gutter width).
       if (ad && ad.getAttribute("data-mode") === p.mode && ad.getAttribute("data-ea-type") === p.type) {
+        ad.style.display = "";
         if (p.mode === "gutter") pinToGutter(ad);
         return;
       }
@@ -112,10 +113,29 @@ window.addEventListener("load", function () {
       // only runs once it settles - i.e. after hydration. Injecting a node into
       // a React-managed container mid-hydration throws a hydration mismatch.
       schedule();
+      // Hide the ad the instant a client-side navigation begins, so the old
+      // placement never lingers over the new page's layout (the ToC, or the
+      // landing page) during the debounce; the re-place then moves, re-shows,
+      // or removes it for the new page.
+      function onNav() {
+        var ad = document.getElementById(AD_ID);
+        if (ad) ad.style.display = "none";
+        schedule();
+      }
       try {
-        // Re-place after client-side navigation / when the layout changes.
+        // Re-place when the layout changes; the history hooks catch SPA navs up
+        // front so the stale ad is hidden before the new page paints.
         new MutationObserver(schedule).observe(document.body, {childList: true, subtree: true});
         addEventListener("resize", schedule);
+        ["pushState", "replaceState"].forEach(function (m) {
+          var orig = history[m];
+          history[m] = function () {
+            var r = orig.apply(this, arguments);
+            onNav();
+            return r;
+          };
+        });
+        addEventListener("popstate", onNav);
         // Keep the ad theme in sync with the docs theme.
         new MutationObserver(syncTheme).observe(document.documentElement, {
           attributes: true,
