@@ -143,11 +143,19 @@ export default defineConfig({
   // 1. The copy button is absolutely positioned inside the horizontally-scrolling <pre>,
   //    so it rides the scroll; anchor it to the non-scrolling code-block wrapper instead.
   // 2. Hide the floating "Ask AI" widget (showAskAi is frontmatter-only, so this disables it globally).
+  // 3. Replace Vocs' Geist web font (shipped with font-display: swap) with a system
+  //    stack so no font loads late and reflows the page (FOUT/CLS). Vocs exposes no
+  //    font config, so we override its two font-family variables; Geist then goes
+  //    unused and is never fetched.
   head: {
     style: [
       {
         innerHTML:
           "[data-v-code-container]{position:relative}[data-v-code-container]>pre.shiki{position:static}[data-v-ask-ai-container]{display:none}"
+      },
+      {
+        innerHTML:
+          ':root{--vocs-font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif!important;--vocs-font-family-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace!important}'
       }
     ],
     script: [
