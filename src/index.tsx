@@ -834,31 +834,32 @@ export function useDropzone(props: DropzoneOptions = {}): DropzoneState {
         multiple,
         types: pickerTypes
       };
-      // Set once the user has picked file(s); processing then spans reading them (getFilesFromEvent)
-      // and running the validator. Picker rejections (cancel, security) happen before this, so it
-      // stays undefined there and no processing state is touched.
-      let signal: AbortSignal | undefined;
-      (window as any)
-        .showOpenFilePicker(opts)
-        .then((handles: any) => {
-          signal = beginProcessing();
-          return getFilesFromEvent(handles);
-        })
-        .then((files: Array<File | DataTransferItem>) => {
-          // Close the dialog as soon as we have the selection; validation runs afterwards and is
-          // reflected by isProcessing rather than by keeping the dialog "active".
+      (window as any).showOpenFilePicker(opts).then(
+        (handles: any) => {
+          // The picker is gone once it resolves: reading and validating the selection is reflected
+          // by isProcessing, and a failed read must not leave the dialog active (which ignores drops).
           dispatch({type: "closeDialog"});
-          // A drop elsewhere superseded this selection while reading files - it owns isProcessing.
-          if (signal!.aborted) {
-            return;
-          }
-          return setFiles(files as FileWithPath[], null, signal!);
-        })
-        .catch((e: any) => {
-          // Clear any processing this run started (e.g. a getFilesFromEvent failure).
-          if (signal) {
-            endProcessing(signal);
-          }
+          const signal = beginProcessing();
+          // Chained rather than called directly so a synchronous throw is caught below too.
+          return Promise.resolve(handles)
+            .then(getFilesFromEvent)
+            .then((files: Array<File | DataTransferItem>) => {
+              // A drop elsewhere superseded this selection while reading files - it owns isProcessing.
+              if (signal.aborted) {
+                return;
+              }
+              return setFiles(files as FileWithPath[], null, signal);
+            })
+            .catch((e: any) => {
+              // Reading the selection failed. Whatever its name, this is not a picker error, so it
+              // never counts as a cancel or triggers the <input> fallback.
+              if (!signal.aborted) {
+                endProcessing(signal);
+                onErrCb(e);
+              }
+            });
+        },
+        (e: any) => {
           // AbortError means the user canceled
           if (isAbort(e)) {
             onFileDialogCancelCb(e);
@@ -882,7 +883,8 @@ export function useDropzone(props: DropzoneOptions = {}): DropzoneState {
           } else {
             onErrCb(e);
           }
-        });
+        }
+      );
       return;
     }
 
