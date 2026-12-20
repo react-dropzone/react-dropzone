@@ -1,44 +1,86 @@
 import {defineConfig} from "vocs/config";
 
 // EthicalAds (https://www.ethicalads.io): privacy-friendly, cookieless docs ads.
-// Vocs exposes no outline/sidebar slot, so we load the client and inject a
-// floating "stickybox" placement into <body> after hydration (on window load),
-// outside #vocs-content so it survives client-side navigation. Guarded end to
-// end so a failure can never throw during hydration (the docs e2e guard).
+// Vocs has no ad slot, so after hydration we inject an image placement and keep
+// it positioned: in the right "On this page" column (nav[data-v-outline-nav],
+// Vocs' own stable hook) while that column is visible (wide viewports), and at
+// the bottom of the article otherwise (narrow viewports). It shows only on
+// content pages with an outline, never the landing page. A debounced observer
+// re-places it after client-side navigation; a resize handler moves it across
+// the ~1376px breakpoint; dark mode is matched from the rendered background.
+// All guarded so it can never throw during hydration (the docs e2e guard).
 const ethicalAdsBootstrap = `
 window.addEventListener("load", function () {
   if (!window.ethicalads || !window.ethicalads.wait) return;
-  window.ethicalads.wait
-    .then(function () {
-      if (document.getElementById("ea-stickybox")) return;
-      var ad = document.createElement("div");
-      ad.id = "ea-stickybox";
+  var AD_ID = "ea-ad";
+
+  function isDark() {
+    try {
+      var bg = getComputedStyle(document.body).backgroundColor.match(/\\d+/g);
+      return !!bg && (0.2126 * +bg[0] + 0.7152 * +bg[1] + 0.0722 * +bg[2]) / 255 < 0.5;
+    } catch (e) {
+      return false;
+    }
+  }
+  function syncTheme() {
+    var ad = document.getElementById(AD_ID);
+    if (ad) ad.classList.toggle("dark", isDark());
+  }
+
+  // Where the ad should live right now: the outline column when it is visible
+  // (wide), else the bottom of the article (narrow). null on pages without an
+  // outline (the landing page), so no ad is shown there.
+  function target() {
+    var outline = document.querySelector('nav[data-v-outline-nav="true"]');
+    if (!outline) return null;
+    if (outline.getClientRects().length) return outline;
+    return document.querySelector("#vocs-content article");
+  }
+
+  function placeAd() {
+    try {
+      var where = target();
+      var ad = document.getElementById(AD_ID);
+      if (!where) {
+        if (ad) ad.remove(); // e.g. navigated to the landing page
+        return;
+      }
+      if (ad && ad.parentElement === where) return; // already in the right spot
+      if (ad) {
+        where.appendChild(ad); // viewport changed: move the already-loaded ad
+        syncTheme();
+        return;
+      }
+      ad = document.createElement("div");
+      ad.id = AD_ID;
       ad.setAttribute("data-ea-publisher", "react-dropzonejsorg");
       ad.setAttribute("data-ea-type", "image");
-      ad.setAttribute("data-ea-style", "stickybox");
       ad.setAttribute("data-ea-manual", "true");
-
-      // Match the ad theme to the docs theme. Detect from the rendered
-      // background luminance so it tracks dark mode however Vocs applies it
-      // (class, color-scheme, or system), and keep it in sync on toggle.
-      function syncTheme() {
-        try {
-          var bg = getComputedStyle(document.body).backgroundColor.match(/\\d+/g);
-          var dark = bg && (0.2126 * +bg[0] + 0.7152 * +bg[1] + 0.0722 * +bg[2]) / 255 < 0.5;
-          ad.classList.toggle("dark", !!dark);
-        } catch (e) {}
-      }
+      where.appendChild(ad);
       syncTheme();
+      window.ethicalads.load();
+    } catch (e) {}
+  }
+
+  window.ethicalads.wait
+    .then(function () {
+      placeAd();
+      var t;
+      function schedule() {
+        clearTimeout(t);
+        t = setTimeout(placeAd, 200);
+      }
       try {
+        // Re-place after client-side navigation / when the layout changes.
+        new MutationObserver(schedule).observe(document.body, {childList: true, subtree: true});
+        addEventListener("resize", schedule);
+        // Keep the ad theme in sync with the docs theme.
         new MutationObserver(syncTheme).observe(document.documentElement, {
           attributes: true,
           attributeFilter: ["class", "style", "data-theme"]
         });
-        window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", syncTheme);
+        matchMedia("(prefers-color-scheme: dark)").addEventListener("change", syncTheme);
       } catch (e) {}
-
-      document.body.appendChild(ad);
-      window.ethicalads.load();
     })
     .catch(function () {});
 });
