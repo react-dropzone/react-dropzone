@@ -826,13 +826,14 @@ export function useDropzone(props: DropzoneOptions = {}): DropzoneState {
       (window as any)
         .showOpenFilePicker(opts)
         .then((handles: any) => {
+          // Close the dialog as soon as the user has picked: reading and validation run afterwards
+          // and are reflected by isProcessing. Doing it here, not after the read, keeps a failing
+          // getFilesFromEvent from leaving the dialog "active" (which ignores later drops).
+          dispatch({type: "closeDialog"});
           signal = beginProcessing();
           return getFilesFromEvent(handles);
         })
         .then((files: Array<File | DataTransferItem>) => {
-          // Close the dialog as soon as we have the selection; validation runs afterwards and is
-          // reflected by isProcessing rather than by keeping the dialog "active".
-          dispatch({type: "closeDialog"});
           // A drop elsewhere superseded this selection while reading files - it owns isProcessing.
           if (signal!.aborted) {
             return;
