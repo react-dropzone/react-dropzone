@@ -1,14 +1,15 @@
 import {defineConfig} from "vocs/config";
 
 // EthicalAds (https://www.ethicalads.io): privacy-friendly, cookieless docs ads.
-// Vocs has no ad slot, so after hydration we inject an image placement and keep
-// it positioned: in the right "On this page" column (nav[data-v-outline-nav],
-// Vocs' own stable hook) while that column is visible (wide viewports), and at
-// the bottom of the article otherwise (narrow viewports). It shows only on
-// content pages with an outline, never the landing page. A debounced observer
+// Vocs has no ad slot, so after hydration we inject a placement and keep it
+// positioned per page: an image ad in the right "On this page" column
+// (nav[data-v-outline-nav], Vocs' own stable hook) while that column is visible
+// (wide viewports), otherwise a text ad at the bottom of the article, just
+// before the content footer (nav-less pages and narrow viewports). It shows on
+// every content page but never the root/landing page. A debounced observer
 // re-places it after client-side navigation; a resize handler moves it across
-// the ~1376px breakpoint; dark mode is matched from the rendered background.
-// All guarded so it can never throw during hydration (the docs e2e guard).
+// the ~1376px breakpoint; dark mode is matched from the rendered background. All
+// guarded so it can never throw during hydration (the docs e2e guard).
 const ethicalAdsBootstrap = `
 window.addEventListener("load", function () {
   if (!window.ethicalads || !window.ethicalads.wait) return;
@@ -27,36 +28,42 @@ window.addEventListener("load", function () {
     if (ad) ad.classList.toggle("dark", isDark());
   }
 
-  // Where the ad should live right now: the outline column when it is visible
-  // (wide), else the bottom of the article (narrow). null on pages without an
-  // outline (the landing page), so no ad is shown there.
-  function target() {
+  // The root/landing page never shows an ad.
+  function isLanding() {
+    var p = location.pathname;
+    return p === "/" || p === "" || p === "/index.html";
+  }
+
+  // Where the ad should live and in what format: an image ad in the outline
+  // column when it is visible (wide), else a text ad at the bottom of the
+  // article, just before the content footer. null means "no ad here" (landing).
+  function placement() {
+    if (isLanding()) return null;
     var outline = document.querySelector('nav[data-v-outline-nav="true"]');
-    if (!outline) return null;
-    if (outline.getClientRects().length) return outline;
-    return document.querySelector("#vocs-content article");
+    if (outline && outline.getClientRects().length) return {el: outline, before: null, type: "image"};
+    var article = document.querySelector("#vocs-content article");
+    if (!article) return null;
+    return {el: article, before: article.querySelector("[data-v-content-footer]"), type: "text"};
   }
 
   function placeAd() {
     try {
-      var where = target();
+      var p = placement();
       var ad = document.getElementById(AD_ID);
-      if (!where) {
-        if (ad) ad.remove(); // e.g. navigated to the landing page
+      if (!p) {
+        if (ad) ad.remove();
         return;
       }
-      if (ad && ad.parentElement === where) return; // already in the right spot
-      if (ad) {
-        where.appendChild(ad); // viewport changed: move the already-loaded ad
-        syncTheme();
-        return;
-      }
+      // Already in the right container with the right format: leave it.
+      if (ad && ad.parentElement === p.el && ad.getAttribute("data-ea-type") === p.type) return;
+      if (ad) ad.remove(); // container or format changed: rebuild
       ad = document.createElement("div");
       ad.id = AD_ID;
       ad.setAttribute("data-ea-publisher", "react-dropzonejsorg");
-      ad.setAttribute("data-ea-type", "image");
+      ad.setAttribute("data-ea-type", p.type);
       ad.setAttribute("data-ea-manual", "true");
-      where.appendChild(ad);
+      if (p.before) p.el.insertBefore(ad, p.before);
+      else p.el.appendChild(ad);
       syncTheme();
       window.ethicalads.load();
     } catch (e) {}
@@ -64,12 +71,16 @@ window.addEventListener("load", function () {
 
   window.ethicalads.wait
     .then(function () {
-      placeAd();
       var t;
       function schedule() {
         clearTimeout(t);
-        t = setTimeout(placeAd, 200);
+        t = setTimeout(placeAd, 250);
       }
+      // Defer the first placement through the debounce too: while the page
+      // hydrates the DOM keeps mutating, which keeps rescheduling, so placeAd
+      // only runs once it settles - i.e. after hydration. Injecting a node into
+      // a React-managed container mid-hydration throws a hydration mismatch.
+      schedule();
       try {
         // Re-place after client-side navigation / when the layout changes.
         new MutationObserver(schedule).observe(document.body, {childList: true, subtree: true});
