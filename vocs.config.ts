@@ -2,14 +2,14 @@ import {defineConfig} from "vocs/config";
 
 // EthicalAds (https://www.ethicalads.io): privacy-friendly, cookieless docs ads.
 // Vocs has no ad slot, so after hydration we inject a placement and keep it
-// positioned per page: an image ad in the right "On this page" column
-// (nav[data-v-outline-nav], Vocs' own stable hook) while that column is visible
-// (wide viewports), otherwise a text ad at the bottom of the article, just
-// before the content footer (nav-less pages and narrow viewports). It shows on
-// every content page but never the root/landing page. A debounced observer
-// re-places it after client-side navigation; a resize handler moves it across
-// the ~1376px breakpoint; dark mode is matched from the rendered background. All
-// guarded so it can never throw during hydration (the docs e2e guard).
+// positioned per page: an image ad in the right column - inside the "On this
+// page" outline (nav[data-v-outline-nav], Vocs' own stable hook) when present,
+// else fixed in the empty right gutter on nav-less pages - whenever that gutter
+// exists (wide viewports), and a text ad at the bottom of the article otherwise
+// (narrow viewports). It shows on every content page but never the root/landing
+// page. A debounced observer re-places it after client-side navigation; a resize
+// handler moves it across the breakpoint; dark mode is matched from the rendered
+// background. All guarded so it can never throw during hydration (docs e2e).
 const ethicalAdsBootstrap = `
 window.addEventListener("load", function () {
   if (!window.ethicalads || !window.ethicalads.wait) return;
@@ -34,16 +34,35 @@ window.addEventListener("load", function () {
     return p === "/" || p === "" || p === "/index.html";
   }
 
-  // Where the ad should live and in what format: an image ad in the outline
-  // column when it is visible (wide), else a text ad at the bottom of the
-  // article, just before the content footer. null means "no ad here" (landing).
+  // Width of the empty right gutter (where the ToC sits) beside the article.
+  function gutterWidth(article) {
+    return window.innerWidth - article.getBoundingClientRect().right;
+  }
+
+  // Decide the ad's slot and format:
+  // - "outline": image ad inside the visible ToC column.
+  // - "gutter":  image ad fixed in the empty right gutter (nav-less wide pages).
+  // - "bottom":  text ad at the end of the article (narrow, no gutter).
+  // null = no ad (the landing page, or no article).
   function placement() {
     if (isLanding()) return null;
     var outline = document.querySelector('nav[data-v-outline-nav="true"]');
-    if (outline && outline.getClientRects().length) return {el: outline, before: null, type: "image"};
+    if (outline && outline.getClientRects().length) return {mode: "outline", el: outline, type: "image"};
     var article = document.querySelector("#vocs-content article");
     if (!article) return null;
-    return {el: article, before: article.querySelector("[data-v-content-footer]"), type: "text"};
+    if (gutterWidth(article) >= 200) return {mode: "gutter", type: "image"};
+    return {mode: "bottom", el: article, before: article.querySelector("[data-v-content-footer]"), type: "text"};
+  }
+
+  // Pin the ad in the right gutter, aligned with where the ToC would be.
+  function pinToGutter(ad) {
+    var article = document.querySelector("#vocs-content article");
+    if (!article) return;
+    ad.style.position = "fixed";
+    ad.style.top = "96px";
+    ad.style.right = "16px";
+    ad.style.zIndex = "10";
+    ad.style.width = Math.min(280, Math.max(180, gutterWidth(article) - 32)) + "px";
   }
 
   function placeAd() {
@@ -54,16 +73,28 @@ window.addEventListener("load", function () {
         if (ad) ad.remove();
         return;
       }
-      // Already in the right container with the right format: leave it.
-      if (ad && ad.parentElement === p.el && ad.getAttribute("data-ea-type") === p.type) return;
-      if (ad) ad.remove(); // container or format changed: rebuild
+      // Same slot + format: leave it (keep the gutter width in sync on resize).
+      if (ad && ad.getAttribute("data-mode") === p.mode && ad.getAttribute("data-ea-type") === p.type) {
+        if (p.mode === "gutter") pinToGutter(ad);
+        return;
+      }
+      if (ad) ad.remove(); // slot or format changed: rebuild
       ad = document.createElement("div");
       ad.id = AD_ID;
+      ad.setAttribute("data-mode", p.mode);
       ad.setAttribute("data-ea-publisher", "react-dropzonejsorg");
       ad.setAttribute("data-ea-type", p.type);
       ad.setAttribute("data-ea-manual", "true");
-      if (p.before) p.el.insertBefore(ad, p.before);
-      else p.el.appendChild(ad);
+      if (p.mode === "outline") {
+        p.el.appendChild(ad);
+      } else if (p.mode === "gutter") {
+        pinToGutter(ad);
+        document.body.appendChild(ad);
+      } else if (p.before) {
+        p.el.insertBefore(ad, p.before);
+      } else {
+        p.el.appendChild(ad);
+      }
       syncTheme();
       window.ethicalads.load();
     } catch (e) {}
