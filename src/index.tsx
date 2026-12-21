@@ -403,13 +403,17 @@ export function useDropzone(props: DropzoneOptions = {}): DropzoneState {
 
   useEffect(() => {
     if (preventDropOnDocument) {
-      document.addEventListener("dragover", onDocumentDragOver, false);
+      if (documentDragOverUsers++ === 0) {
+        document.addEventListener("dragover", onDocumentDragOver, false);
+      }
       document.addEventListener("drop", onDocumentDrop, false);
     }
 
     return () => {
       if (preventDropOnDocument) {
-        document.removeEventListener("dragover", onDocumentDragOver);
+        if (--documentDragOverUsers === 0) {
+          document.removeEventListener("dragover", onDocumentDragOver);
+        }
         document.removeEventListener("drop", onDocumentDrop);
       }
     };
@@ -1205,5 +1209,9 @@ function getGlobalDragSnapshot(): boolean {
 function getGlobalDragServerSnapshot(): boolean {
   return false;
 }
+
+// Every dropzone with `preventDropOnDocument` adds the same `dragover` listener, which the browser
+// registers only once, so count them: the first attaches it and the last removes it.
+let documentDragOverUsers = 0;
 
 function noop() {}
