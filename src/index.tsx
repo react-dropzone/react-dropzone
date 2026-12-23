@@ -403,13 +403,17 @@ export function useDropzone(props: DropzoneOptions = {}): DropzoneState {
 
   useEffect(() => {
     if (preventDropOnDocument) {
-      document.addEventListener("dragover", onDocumentDragOver, false);
+      if (documentDragOverUsers++ === 0) {
+        document.addEventListener("dragover", onDocumentDragOver, false);
+      }
       document.addEventListener("drop", onDocumentDrop, false);
     }
 
     return () => {
       if (preventDropOnDocument) {
-        document.removeEventListener("dragover", onDocumentDragOver);
+        if (--documentDragOverUsers === 0) {
+          document.removeEventListener("dragover", onDocumentDragOver);
+        }
         document.removeEventListener("drop", onDocumentDrop);
       }
     };
@@ -1130,6 +1134,9 @@ function reducer(state: DropzoneInternalState, action: any): DropzoneInternalSta
       return state;
   }
 }
+
+// Keep the shared dragover listener while any dropzone prevents document drops.
+let documentDragOverUsers = 0;
 
 // Shared document-level drag tracker for `isDragGlobal`, consumed via `useSyncExternalStore`.
 // Keeps one set of capture-phase listeners on `document` regardless of how many dropzones are

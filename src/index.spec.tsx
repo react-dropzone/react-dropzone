@@ -825,6 +825,36 @@ describe("useDropzone() hook", () => {
       expect(dropEvtPreventDefaultSpy).toHaveBeenCalled();
     });
 
+    it.each([0, 1])("keeps document protection after removing dropzone %i", index => {
+      const zones = [0, 1].map(() =>
+        renderHook((enabled: boolean) => useDropzone({preventDropOnDocument: enabled}), {
+          initialProps: true,
+          wrapper: React.StrictMode
+        })
+      );
+
+      function expectProtection(enabled: boolean) {
+        for (const type of ["dragover", "drop"]) {
+          const event = new Event(type, {bubbles: true, cancelable: true});
+          fireEvent(document.body, event);
+          expect(event.defaultPrevented).toBe(enabled);
+        }
+      }
+
+      expectProtection(true);
+      zones[index].rerender(false);
+      expectProtection(true);
+      zones[index].rerender(true);
+      zones[index].unmount();
+      expectProtection(true);
+      zones[1 - index].rerender(false);
+      expectProtection(false);
+      zones[1 - index].rerender(true);
+      expectProtection(true);
+      zones[1 - index].unmount();
+      expectProtection(false);
+    });
+
     it("does not prevent stray drops when {preventDropOnDocument} is false", () => {
       render(
         <Dropzone preventDropOnDocument={false}>
@@ -3280,6 +3310,7 @@ describe("useDropzone() hook", () => {
 
         const dragEnterAdds = addSpy.mock.calls.filter(([type, , capture]) => type === "dragenter" && capture === true);
         expect(dragEnterAdds).toHaveLength(1);
+        expect(addSpy.mock.calls.filter(([type]) => type === "dragover")).toHaveLength(1);
 
         fireEvent.dragEnter(document.body, createDtWithFiles(files));
         expect(hookA.result.current.isDragGlobal).toBe(true);
