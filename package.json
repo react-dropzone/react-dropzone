@@ -81,7 +81,7 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.65.2",
-    "@semantic-release/changelog": "^7.0.0",
+    "@semantic-release/changelog": "^8.0.0",
     "@semantic-release/commit-analyzer": "^12.0.0",
     "@semantic-release/github": "^12.0.11",
     "@semantic-release/npm": "^13.2.0",
