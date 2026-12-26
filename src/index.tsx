@@ -479,7 +479,7 @@ export function useDropzone(props: DropzoneOptions = {}): DropzoneState {
 
       if (isEvtWithFiles(event)) {
         const dragSession = dragSessionRef.current;
-        Promise.resolve(getFilesFromEvent(event))
+        readFilesFromEvent(getFilesFromEvent, event)
           .then(files => {
             if (dragSession !== dragSessionRef.current) {
               return;
@@ -765,7 +765,7 @@ export function useDropzone(props: DropzoneOptions = {}): DropzoneState {
       if (isEvtWithFiles(event)) {
         // Processing spans reading the files (getFilesFromEvent) and running the validator.
         const signal = beginProcessing();
-        Promise.resolve(getFilesFromEvent(event))
+        readFilesFromEvent(getFilesFromEvent, event)
           .then(files => {
             // A newer drop superseded this one while reading files - it owns isProcessing now.
             if (signal.aborted) {
@@ -808,7 +808,7 @@ export function useDropzone(props: DropzoneOptions = {}): DropzoneState {
 
       // Processing spans reading the files (getFilesFromEvent) and running the validator.
       const signal = beginProcessing();
-      Promise.resolve(getFilesFromEvent(event))
+      readFilesFromEvent(getFilesFromEvent, event)
         .then(files => {
           // A newer drop/paste superseded this one while reading files - it owns isProcessing now.
           if (signal.aborted) {
@@ -1242,5 +1242,11 @@ function getGlobalDragServerSnapshot(): boolean {
 // Every dropzone with `preventDropOnDocument` adds the same `dragover` listener, which the browser
 // registers only once, so count them: the first attaches it and the last removes it.
 let documentDragOverUsers = 0;
+
+// Calls the extractor synchronously, while the event's data is still readable, and turns a
+// synchronous throw into a rejection.
+function readFilesFromEvent(getFilesFromEvent: NonNullable<DropzoneOptions["getFilesFromEvent"]>, event: DropEvent) {
+  return new Promise<Array<File | DataTransferItem>>(resolve => resolve(getFilesFromEvent(event)));
+}
 
 function noop() {}

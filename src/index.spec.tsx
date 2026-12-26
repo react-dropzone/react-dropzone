@@ -1224,6 +1224,51 @@ describe("useDropzone() hook", () => {
       expect(props.getFilesFromEvent).toHaveBeenCalledTimes(2);
     });
 
+    it.each(["dragEnter", "drop", "change", "paste"] as const)(
+      "calls onError when getFilesFromEvent throws before returning a promise on %s",
+      async eventType => {
+        const error = new Error("Cannot read files");
+        const getFilesFromEvent = vi
+          .fn()
+          .mockImplementationOnce(() => {
+            throw error;
+          })
+          .mockResolvedValue(files);
+        const onError = vi.fn();
+        const onDrop = vi.fn();
+        const onDragEnter = vi.fn();
+        const {container} = render(
+          <Dropzone {...{getFilesFromEvent, onError, onDrop, onDragEnter}}>
+            {({getRootProps, getInputProps, isProcessing}) => (
+              <div {...getRootProps()}>
+                <input {...getInputProps()} />
+                {isProcessing && "processing"}
+              </div>
+            )}
+          </Dropzone>
+        );
+        const dropzone = container.querySelector("div");
+        await act(async () => {
+          if (eventType === "change") {
+            fireEvent.change(container.querySelector("input"), {target: {files}});
+          } else if (eventType === "paste") {
+            fireEvent.paste(dropzone, createClipboardWithFiles(files));
+          } else {
+            fireEvent[eventType](dropzone, createDtWithFiles(files));
+          }
+        });
+        expect(onError).toHaveBeenCalledTimes(1);
+        expect(onError).toHaveBeenCalledWith(error);
+        expect(onDrop).not.toHaveBeenCalled();
+        expect(onDragEnter).not.toHaveBeenCalled();
+        expect(dropzone).not.toHaveTextContent("processing");
+
+        await act(() => fireEvent.drop(dropzone, createDtWithFiles(files)));
+        expect(onDrop).toHaveBeenCalledWith(files, [], expect.anything());
+        expect(dropzone).not.toHaveTextContent("processing");
+      }
+    );
+
     it("calls {onError} when getFilesFromEvent() rejects", async () => {
       const data = createDtWithFiles(files);
 
