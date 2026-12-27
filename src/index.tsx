@@ -898,6 +898,7 @@ export function useDropzone(props: DropzoneOptions = {}): DropzoneState {
     onFileDialogOpenCb,
     onFileDialogCancelCb,
     useFsAccessApi,
+    getFilesFromEvent,
     setFiles,
     onErrCb,
     pickerTypes,

@@ -4651,6 +4651,33 @@ describe("useDropzone() hook", () => {
   });
 
   describe("{open}", () => {
+    it("reads picked files with the latest {getFilesFromEvent}", async () => {
+      const thenable = createThenable();
+      window.showOpenFilePicker = vi.fn().mockReturnValue(thenable.promise);
+
+      try {
+        const onDrop = vi.fn();
+        const stale = vi.fn().mockResolvedValue([]);
+        const latest = vi.fn().mockResolvedValue(files);
+
+        const {result, rerender} = renderHook(
+          getFilesFromEvent => useDropzone({getFilesFromEvent, onDrop, useFsAccessApi: true}),
+          {initialProps: stale}
+        );
+        rerender(latest);
+
+        act(() => result.current.open());
+        await act(async () => {
+          thenable.done([]);
+        });
+
+        expect(stale).not.toHaveBeenCalled();
+        expect(onDrop).toHaveBeenCalledWith(files, [], null);
+      } finally {
+        delete window.showOpenFilePicker;
+      }
+    });
+
     it("can open file dialog programmatically", () => {
       const onClickSpy = vi.spyOn(HTMLInputElement.prototype, "click");
       const {container} = render(
