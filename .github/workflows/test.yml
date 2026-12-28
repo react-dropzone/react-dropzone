@@ -44,6 +44,8 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
+      # barnacle reads job timing and cache signals from the Actions API.
+      actions: read
       # barnacle authenticates its upload to the Barnacle API with OIDC.
       id-token: write
     strategy:
