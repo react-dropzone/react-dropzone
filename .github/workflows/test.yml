@@ -44,6 +44,8 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
+      # barnacle authenticates its upload to the Barnacle API with OIDC.
+      id-token: write
     strategy:
       fail-fast: false
       matrix:
@@ -72,11 +74,13 @@ jobs:
         with:
           file: ./coverage/lcov.info
 
-      - name: Comment CI insights on the PR
-        if: always() && github.event_name == 'pull_request' && matrix.node-version == 26
+      # Runs on push too: the API's baselines come from default-branch runs.
+      - name: Audit CI run with barnacle
+        if: always() && matrix.node-version == 26
         uses: rusty-crab-labs/barnacle@v0
         with:
           flag: ts
+          ingest: true
           junit: junit.xml
           coverage: coverage/lcov.info
           cache-hit: ${{ steps.setup-node.outputs.cache-hit }}
