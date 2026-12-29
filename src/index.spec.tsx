@@ -1,4 +1,5 @@
 import React, {createRef} from "react";
+import {createPortal} from "react-dom";
 import {renderToString} from "react-dom/server";
 import {act, cleanup, fireEvent, render, renderHook} from "@testing-library/react";
 import {fromEvent} from "file-selector";
@@ -4031,6 +4032,29 @@ describe("useDropzone() hook", () => {
       await act(() => fireEvent.paste(container.querySelector("div"), createClipboardWithFiles(images)));
 
       expect(onDropSpy).toHaveBeenCalledWith(images, [], expect.anything());
+    });
+
+    it("handles files pasted into a child but leaves a paste in an external portal untouched", async () => {
+      const onDrop = vi.fn();
+      const {getByLabelText} = render(
+        <Dropzone onDrop={onDrop}>
+          {({getRootProps}) => (
+            <div {...getRootProps()}>
+              <textarea aria-label="Caption" />
+              {createPortal(<textarea aria-label="Dialog" />, document.body)}
+            </div>
+          )}
+        </Dropzone>
+      );
+
+      await act(() => fireEvent.paste(getByLabelText("Caption"), createClipboardWithFiles(images)));
+      let notPrevented;
+      await act(async () => {
+        notPrevented = fireEvent.paste(getByLabelText("Dialog"), createClipboardWithFiles(files));
+      });
+
+      expect(onDrop).toHaveBeenCalledExactlyOnceWith(images, [], expect.anything());
+      expect(notPrevented).toBe(true);
     });
 
     it("runs pasted files through {accept} validation", async () => {

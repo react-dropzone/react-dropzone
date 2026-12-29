@@ -766,9 +766,10 @@ export function useDropzone(props: DropzoneOptions = {}): DropzoneState {
   // the same read/validate/onDrop pipeline as a drop.
   const onPasteCb = useCallback(
     (event: any) => {
-      // Only act on a paste that carries files. Bail before preventDefault() for text/other pastes
-      // so pasting into a child input keeps working normally.
-      if (!isEvtWithFiles(event)) {
+      // Only act on a paste that carries files and lands inside the root. Bail before
+      // preventDefault() otherwise: text pastes into a child input must keep working, and React
+      // also bubbles pastes from portals rendered outside the dropzone.
+      if (!isEvtWithFiles(event) || !event.currentTarget.contains(event.target)) {
         return;
       }
       event.preventDefault();
