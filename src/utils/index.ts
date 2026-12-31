@@ -83,7 +83,8 @@ function formatBytes(bytes: number): string {
 
   let size = bytes / 1024;
   let unitIndex = 0;
-  while (size >= 1024 && unitIndex < FILE_SIZE_UNITS.length - 1) {
+  // Compare the rounded size so a value that would print as 1024 moves up a unit (1023.995 KB -> 1 MB).
+  while (Number(size.toFixed(2)) >= 1024 && unitIndex < FILE_SIZE_UNITS.length - 1) {
     size /= 1024;
     unitIndex++;
   }
