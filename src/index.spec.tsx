@@ -423,6 +423,48 @@ describe("useDropzone() hook", () => {
       expect(setRef).toHaveBeenCalledTimes(1);
     });
 
+    it.each(["disabled", "noKeyboard"] as const)("forgets focus lost while %s is set", option => {
+      const onBlur = vi.fn();
+      const zone = (inactive: boolean) => (
+        <Dropzone {...{[option]: inactive}}>
+          {({getRootProps, isFocused}) => <div {...getRootProps({onBlur})} data-focused={isFocused} />}
+        </Dropzone>
+      );
+      const {container, rerender} = render(zone(false));
+      const root = container.querySelector("div")!;
+
+      act(() => root.focus());
+      expect(root).toHaveAttribute("data-focused", "true");
+      rerender(zone(true));
+      act(() => root.blur());
+      expect(root).not.toHaveFocus();
+      expect(onBlur).not.toHaveBeenCalled();
+
+      rerender(zone(false));
+      expect(root).toHaveAttribute("data-focused", "false");
+      act(() => root.focus());
+      act(() => root.blur());
+      expect(onBlur).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps focus if a custom tabIndex lets the root stay focused while disabled", () => {
+      const zone = (disabled: boolean) => (
+        <Dropzone disabled={disabled}>
+          {({getRootProps, isFocused}) => <div {...getRootProps({tabIndex: 0})} data-focused={isFocused} />}
+        </Dropzone>
+      );
+      const {container, rerender} = render(zone(false));
+      const root = container.querySelector("div")!;
+
+      act(() => root.focus());
+      rerender(zone(true));
+      expect(root).toHaveFocus();
+      expect(root).toHaveAttribute("data-focused", "false");
+      rerender(zone(false));
+      expect(root).toHaveFocus();
+      expect(root).toHaveAttribute("data-focused", "true");
+    });
+
     it("sets {isFocused} to false if {disabled} is true", () => {
       const {container, rerender} = render(
         <Dropzone>
