@@ -7,6 +7,7 @@
 [![npm](https://img.shields.io/npm/v/react-dropzone.svg?style=flat-square)](https://www.npmjs.com/package/react-dropzone)
 ![Tests](https://img.shields.io/github/actions/workflow/status/react-dropzone/react-dropzone/test.yml?branch=master&style=flat-square&label=tests)
 [![coverage](https://img.shields.io/coveralls/github/react-dropzone/react-dropzone/master?style=flat-square)](https://coveralls.io/github/react-dropzone/react-dropzone?branch=master)
+[![Barnacle](https://api.barnacleci.dev/badge/react-dropzone/react-dropzone.svg?style=flat-square)](https://app.barnacleci.dev/react-dropzone/react-dropzone)
 [![Open Collective Backers](https://img.shields.io/opencollective/backers/react-dropzone.svg?style=flat-square)](#backers)
 [![Open Collective Sponsors](https://img.shields.io/opencollective/sponsors/react-dropzone.svg?style=flat-square)](#sponsors)
 [![Gitpod](https://img.shields.io/badge/Gitpod-Ready--to--Code-blue?logo=gitpod&style=flat-square)](https://gitpod.io/#https://github.com/react-dropzone/react-dropzone)
