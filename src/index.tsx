@@ -417,6 +417,20 @@ export function useDropzone(props: DropzoneOptions = {}): DropzoneState {
 
   const isDragGlobal = useSyncExternalStore(subscribeGlobalDrag, getGlobalDragSnapshot, getGlobalDragServerSnapshot);
 
+  // {disabled} and {noKeyboard} detach the focus handlers and drop tabIndex (which can blur the
+  // root), so a blur meanwhile goes unseen: recheck focus once the handlers are back.
+  const focusedWhenPausedRef = useRef(false);
+  useEffect(() => {
+    if (disabled || noKeyboard) {
+      focusedWhenPausedRef.current = isFocused;
+    } else if (focusedWhenPausedRef.current) {
+      focusedWhenPausedRef.current = false;
+      if (!rootRef.current?.matches(":focus-within")) {
+        dispatch({type: "blur"});
+      }
+    }
+  }, [disabled, noKeyboard, isFocused]);
+
   // Auto focus the root when autoFocus is true
   useEffect(() => {
     if (!disabled && autoFocus && rootRef.current) {
