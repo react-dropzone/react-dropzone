@@ -90,6 +90,13 @@ jobs:
   docs-e2e:
     name: Docs smoke test (browser)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+      # barnacle reads job timing and cache signals from the Actions API.
+      actions: read
+      # barnacle authenticates its upload to the Barnacle API with OIDC.
+      id-token: write
 
     steps:
       - name: Checkout repository
@@ -107,4 +114,16 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - name: Build docs and smoke-test hydration
-        run: npm run test:docs:e2e
+        run: npm run test:docs:e2e -- --reporter=list,junit
+        env:
+          # The junit reporter writes the report barnacle reads.
+          PLAYWRIGHT_JUNIT_OUTPUT_FILE: junit.xml
+
+      # Runs on push too: the API's baselines come from default-branch runs.
+      - name: Audit CI run with barnacle
+        if: always()
+        uses: rusty-crab-labs/barnacle@v0
+        with:
+          flag: docs-e2e
+          ingest: true
+          junit: junit.xml
