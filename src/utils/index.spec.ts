@@ -358,6 +358,36 @@ describe("fileAccepted()", () => {
   });
 });
 
+describe("file size rejection messages", () => {
+  /**
+   * @constant
+   * @type {import('./index')}
+   */
+  let utils;
+  beforeEach(async () => {
+    utils = await import("./index");
+  });
+
+  it.each([
+    [0, "0 bytes"],
+    [1023, "1023 bytes"],
+    [1024 ** 2 - 6, "1023.99 KB"],
+    [1024 ** 2 - 5, "1 MB"],
+    [1024 ** 2 - 1, "1 MB"],
+    [1024 ** 2, "1 MB"],
+    [1024 ** 3 - 5243, "1023.99 MB"],
+    [1024 ** 3 - 5242, "1 GB"],
+    [1024 ** 3 - 1, "1 GB"],
+    [1024 ** 3, "1 GB"],
+    [1024 ** 4, "1 TB"],
+    [1024 ** 5, "1 PB"],
+    [1024 ** 6, "1024 PB"]
+  ] as const)("formats %i bytes as %s", (bytes, expected) => {
+    expect(utils.getTooLargeRejectionErr(bytes).message).toBe(`File is larger than ${expected}`);
+    expect(utils.getTooSmallRejectionErr(bytes).message).toBe(`File is smaller than ${expected}`);
+  });
+});
+
 describe("getTooLargeRejectionErr()", () => {
   /**
    * @constant
