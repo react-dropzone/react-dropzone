@@ -31,3 +31,6 @@ docs/pages.gen.ts
 # Misc
 *.tgz
 .idea
+
+# npm tarball kept by semantic-release for the GitHub release asset
+release/

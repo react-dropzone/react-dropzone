@@ -25,7 +25,8 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v6
         with:
-          node-version: 22
+          # semantic-release 26 and its plugins require Node >= 26.13.
+          node-version: 26
 
       - name: Install dependencies
         run: npm ci
@@ -36,4 +37,4 @@ jobs:
       - name: Release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: npx semantic-release@^25
+        run: npx semantic-release
