@@ -855,10 +855,8 @@ export function useDropzone(props: DropzoneOptions = {}): DropzoneState {
           // by isProcessing, and a failed read must not leave the dialog active (which ignores drops).
           dispatch({type: "closeDialog"});
           const signal = beginProcessing();
-          // Chained rather than called directly so a synchronous throw is caught below too.
-          return Promise.resolve(handles)
-            .then(getFilesFromEvent)
-            .then((files: Array<File | DataTransferItem>) => {
+          return readFilesFromEvent(getFilesFromEvent, handles)
+            .then(files => {
               // A drop elsewhere superseded this selection while reading files - it owns isProcessing.
               if (signal.aborted) {
                 return;
@@ -1245,7 +1243,10 @@ let documentDragOverUsers = 0;
 
 // Calls the extractor synchronously, while the event's data is still readable, and turns a
 // synchronous throw into a rejection.
-function readFilesFromEvent(getFilesFromEvent: NonNullable<DropzoneOptions["getFilesFromEvent"]>, event: DropEvent) {
+function readFilesFromEvent(
+  getFilesFromEvent: NonNullable<DropzoneOptions["getFilesFromEvent"]>,
+  event: DropEvent | Array<FileSystemFileHandle>
+) {
   return new Promise<Array<File | DataTransferItem>>(resolve => resolve(getFilesFromEvent(event)));
 }
 
