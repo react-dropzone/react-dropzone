@@ -9,6 +9,9 @@ permissions:
 jobs:
   validate:
     name: Validate commit messages
+    # Dependabot's headers ("chore(deps): bump <package> from <a> to <b>") outgrow the 50-char
+    # limit, and dependabot.yml can only set their prefix, so checking them turns every bot PR red.
+    if: github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
 
     steps:
