@@ -12,6 +12,10 @@ on:
 permissions:
   contents: read
   issues: write
+  # barnacle reads job timing from the Actions API.
+  actions: read
+  # barnacle authenticates its upload to the Barnacle API with OIDC.
+  id-token: write
 
 jobs:
   monitor:
@@ -34,9 +38,21 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - name: Smoke-test https://react-dropzone.js.org
-        run: npx playwright test
+        run: npx playwright test --reporter=list,junit
         env:
           DOCS_BASE_URL: https://react-dropzone.js.org
+          # The junit reporter writes the report barnacle reads.
+          PLAYWRIGHT_JUNIT_OUTPUT_FILE: junit.xml
+
+      # Only this job hits the live site, so only its history shows failures that
+      # depend on production timing (#1626).
+      - name: Audit CI run with barnacle
+        if: always()
+        uses: rusty-crab-labs/barnacle@v0
+        with:
+          flag: docs-monitor
+          ingest: true
+          junit: junit.xml
 
       - name: Open an issue if the live site is down
         if: failure()
