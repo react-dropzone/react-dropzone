@@ -1,4 +1,4 @@
-import {expect, test} from "@playwright/test";
+import {expect, type Page, test} from "@playwright/test";
 
 // Routes that must survive client-side hydration, not merely return 200 HTML.
 // A dependency bump can white-screen these while the SSR'd markup still looks
@@ -7,22 +7,37 @@ import {expect, test} from "@playwright/test";
 // throwing during hydration and blanking the page).
 const routes = ["/", "/guide/getting-started", "/examples/basic"];
 
+async function expectHydrates(page: Page, route: string) {
+  const errors: string[] = [];
+  // Uncaught exceptions thrown during hydration - the #1512 failure mode.
+  page.on("pageerror", err => errors.push(`pageerror: ${err.message}`));
+
+  await page.goto(route, {waitUntil: "networkidle"});
+
+  // Primary, precise signal: no uncaught exception escaped during hydration.
+  expect(errors, `unexpected errors on ${route}:\n${errors.join("\n")}`).toEqual([]);
+
+  // Secondary blank-screen guard: the app unmounts to an empty page when
+  // hydration throws, so the main content region must exist and be non-empty.
+  const content = page.locator("#vocs-content");
+  await expect(content).toBeVisible();
+  await expect(content).not.toBeEmpty();
+}
+
 for (const route of routes) {
   test(`docs page hydrates without errors: ${route}`, async ({page}) => {
-    const errors: string[] = [];
-    // Uncaught exceptions thrown during hydration — the #1512 failure mode.
-    page.on("pageerror", err => errors.push(`pageerror: ${err.message}`));
+    await expectHydrates(page, route);
+  });
 
-    await page.goto(route, {waitUntil: "networkidle"});
-
-    // Primary, precise signal: no uncaught exception escaped during hydration.
-    expect(errors, `unexpected errors on ${route}:\n${errors.join("\n")}`).toEqual([]);
-
-    // Secondary blank-screen guard: the app unmounts to an empty page when
-    // hydration throws, so the main content region must exist and be non-empty.
-    const content = page.locator("#vocs-content");
-    await expect(content).toBeVisible();
-    await expect(content).not.toBeEmpty();
+  // Production serves the lazily imported client chunks after "load", so
+  // hydration can outlast a script that waits for "load" and then edits the DOM
+  // (the ad bootstrap did: #1626). Locally they arrive at once; hold them back.
+  test(`docs page hydrates without errors when client chunks arrive late: ${route}`, async ({page}) => {
+    await page.route(/\/assets\/[\w-]+\.client-[\w-]+\.js$/, async request => {
+      await new Promise(resolve => setTimeout(resolve, 600));
+      await request.continue();
+    });
+    await expectHydrates(page, route);
   });
 }
 

@@ -9,11 +9,30 @@ import {defineConfig} from "vocs/config";
 // (narrow viewports). It shows on every content page but never the root/landing
 // page. A debounced observer re-places it after client-side navigation; a resize
 // handler moves it across the breakpoint; dark mode is matched from the rendered
-// background. All guarded so it can never throw during hydration (docs e2e).
+// background. It is only ever inserted into DOM React has already hydrated, and
+// everything is guarded so it can never throw during hydration (docs e2e).
 const ethicalAdsBootstrap = `
 window.addEventListener("load", function () {
   if (!window.ethicalads || !window.ethicalads.wait) return;
   var AD_ID = "ea-ad";
+  var t;
+  var waits = 0;
+  function schedule() {
+    clearTimeout(t);
+    t = setTimeout(placeAd, 250);
+  }
+
+  // React hydrates the whole document, and a node added to a container it has
+  // not hydrated yet is a hydration mismatch. The lazily imported client chunks
+  // can arrive well after "load", so hydration can outlast any fixed delay
+  // (#1626). React marks every node it has claimed with an own __reactFiber$
+  // key, so wait for that on the container. If React ever renames it the ad
+  // stops showing; the page never breaks.
+  function isHydrated(el) {
+    return Object.keys(el).some(function (k) {
+      return k.indexOf("__reactFiber$") === 0;
+    });
+  }
 
   function isDark() {
     try {
@@ -73,6 +92,13 @@ window.addEventListener("load", function () {
         if (ad) ad.remove();
         return;
       }
+      var host = p.el || document.querySelector("#vocs-content article");
+      if (!host || !isHydrated(host)) {
+        // About 10s of retries; a later DOM change reschedules anyway.
+        if (waits++ < 40) schedule();
+        return;
+      }
+      waits = 0;
       // Same slot + format: keep it (un-hide after a nav, resync gutter width).
       if (ad && ad.getAttribute("data-mode") === p.mode && ad.getAttribute("data-ea-type") === p.type) {
         ad.style.display = "";
@@ -103,15 +129,8 @@ window.addEventListener("load", function () {
 
   window.ethicalads.wait
     .then(function () {
-      var t;
-      function schedule() {
-        clearTimeout(t);
-        t = setTimeout(placeAd, 250);
-      }
-      // Defer the first placement through the debounce too: while the page
-      // hydrates the DOM keeps mutating, which keeps rescheduling, so placeAd
-      // only runs once it settles - i.e. after hydration. Injecting a node into
-      // a React-managed container mid-hydration throws a hydration mismatch.
+      // Defer the first placement through the debounce so it lands once the
+      // DOM settles; placeAd itself waits for hydration.
       schedule();
       // Hide the ad the instant a client-side navigation begins, so the old
       // placement never lingers over the new page's layout (the ToC, or the
