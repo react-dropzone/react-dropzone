@@ -542,21 +542,17 @@ export function acceptPropAsAcceptAttr(
   {omitWildcardMimeTypesWithExtensions = false}: {omitWildcardMimeTypesWithExtensions?: boolean} = {}
 ): string | undefined {
   if (isDefined(accept)) {
-    return (
-      Object.entries(accept)
-        .reduce<string[]>((a, [mimeType, extVal]) => {
-          const ext = toExtensions(extVal);
-          if (omitWildcardMimeTypesWithExtensions && isMIMETypeWildcard(mimeType) && ext.some(isExt)) {
-            a.push(...ext);
-          } else {
-            a.push(mimeType, ...ext);
-          }
-          return a;
-        }, [])
-        // Silently discard invalid entries as pickerOptionsFromAccept warns about these
-        .filter(v => isMIMEType(v) || isExt(v))
-        .join(",")
-    );
+    const values = Object.entries(accept).reduce<string[]>((a, [mimeType, extVal]) => {
+      const ext = toExtensions(extVal);
+      if (omitWildcardMimeTypesWithExtensions && isMIMETypeWildcard(mimeType) && ext.some(isExt)) {
+        a.push(...ext);
+      } else {
+        a.push(mimeType, ...ext);
+      }
+      return a;
+    }, []);
+    // Silently discard invalid entries as pickerOptionsFromAccept warns about these
+    return values.filter(v => isMIMEType(v) || isExt(v)).join(",");
   }
 
   return undefined;
